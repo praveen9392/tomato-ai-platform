@@ -2,7 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -11,20 +11,20 @@ class Settings(BaseSettings):
 
     APP_NAME: str = "Tomato AI Platform"
     APP_ENV: str = "development"
-    DEBUG: bool = True
+    DEBUG: bool = False
 
     DATABASE_URL: str
 
     # Provider execution mode and real-call safety gates
     LLM_MODE: Literal["mock", "real"] = "mock"
     ALLOW_REAL_PROVIDER_CALLS: bool = False
-    REAL_PROVIDER_CALL_LIMIT: int = 3
-    REAL_PROVIDER_RETRIES: int = 0
+    REAL_PROVIDER_CALL_LIMIT: int = Field(3, ge=0, le=3)
+    REAL_PROVIDER_RETRIES: int = Field(0, ge=0, le=0)
 
-    GOOGLE_API_KEY: str | None = None
-    GROQ_API_KEY: str | None = None
-    GEMINI_API_KEY: str | None = None
-    MISTRAL_API_KEY: str | None = None
+    GOOGLE_API_KEY: SecretStr | None = None
+    GROQ_API_KEY: SecretStr | None = None
+    GEMINI_API_KEY: SecretStr | None = None
+    MISTRAL_API_KEY: SecretStr | None = None
 
     EVAL_ENDPOINTS_ENABLED: bool = False
     REQUEST_TIMEOUT_SECONDS: float = 30.0

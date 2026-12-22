@@ -1,5 +1,26 @@
+from dataclasses import dataclass
+
+from app.core.exceptions import PolicyViolationError
 from app.providers.base import LLMProvider
 from app.providers.factory import ProviderFactory
+
+
+@dataclass(frozen=True)
+class ProviderMetrics:
+    """Routing metrics for a provider's default model."""
+
+    cost_per_1k_inr: float
+    latency_ms: int
+    quality_score: float
+
+
+PROVIDER_CATALOG: dict[str, ProviderMetrics] = {
+    "gemini": ProviderMetrics(cost_per_1k_inr=0.08, latency_ms=220, quality_score=0.92),
+    "groq": ProviderMetrics(cost_per_1k_inr=0.05, latency_ms=110, quality_score=0.86),
+    "mistral": ProviderMetrics(cost_per_1k_inr=0.12, latency_ms=260, quality_score=0.90),
+}
+
+VALID_POLICIES: frozenset[str] = frozenset({"cheapest", "fastest", "best_quality"})
 
 
 class RoutingService:
@@ -28,21 +49,21 @@ class RoutingService:
                 ]
                 return [(provider, model), *others]
 
-        policy_order: dict[str, tuple[str, ...]] = {
-            "cheapest": ("gemini", "mistral"),
-            "fastest": ("gemini", "mistral"),
-            "best_quality": ("mistral", "gemini"),
-        }
-        order = policy_order.get(routing_policy, ("gemini", "mistral"))
-        candidates: list[tuple[LLMProvider, str]] = []
-        for name in order:
-            if name in self._providers:
-                p = self._providers[name]
-                candidates.append((p, p.default_model))
-        for p in self._providers.values():
-            if all(existing.name != p.name for existing, _ in candidates):
-                candidates.append((p, p.default_model))
-        return candidates
+        if routing_policy not in VALID_POLICIES:
+            raise PolicyViolationError(f"Unsupported routing policy: '{routing_policy}'")
+
+        def _sort_key(p: LLMProvider) -> tuple[float, ...]:
+            metrics = PROVIDER_CATALOG.get(
+                p.name, ProviderMetrics(cost_per_1k_inr=1.0, latency_ms=500, quality_score=0.5)
+            )
+            if routing_policy == "cheapest":
+                return (metrics.cost_per_1k_inr, float(metrics.latency_ms))
+            if routing_policy == "fastest":
+                return (float(metrics.latency_ms), metrics.cost_per_1k_inr)
+            return (-metrics.quality_score, metrics.cost_per_1k_inr)
+
+        ordered = sorted(self._providers.values(), key=_sort_key)
+        return [(p, p.default_model) for p in ordered]
 
 
 def parse_chaos_header(chaos_header: str | None) -> str | None:

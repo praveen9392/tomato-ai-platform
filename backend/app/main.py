@@ -4,6 +4,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 
 from fastapi import FastAPI, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.api.evaluation import router as evaluation_router
@@ -30,6 +31,7 @@ async def request_context_middleware(
 ) -> Response:
     """Bind a correlation request_id and log request completion."""
     req_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:12]
+    request.state.request_id = req_id
     token = request_id_var.set(req_id)
     start = time.perf_counter()
     try:
@@ -62,6 +64,39 @@ async def centralized_exception_handler(request: Request, exc: AppBaseException)
         content={
             "error": exc.__class__.__name__,
             "detail": exc.message,
+            "request_id": request_id_var.get(),
+        },
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(
+    _request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    """Return validation errors without echoing raw request input (prompts/PII)."""
+    sanitized = [
+        {"loc": err.get("loc"), "msg": err.get("msg"), "type": err.get("type")}
+        for err in exc.errors()
+    ]
+    return JSONResponse(
+        status_code=422,
+        content={
+            "error": "ValidationError",
+            "detail": sanitized,
+            "request_id": request_id_var.get(),
+        },
+    )
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, _exc: Exception) -> JSONResponse:
+    """Catch-all handler for unexpected errors with a single boundary log."""
+    logger.exception("Unhandled error on %s", request.url.path)
+    return JSONResponse(
+        status_code=500,
+        content={
+            "error": "InternalServerError",
+            "detail": "An unexpected internal error occurred",
             "request_id": request_id_var.get(),
         },
     )

@@ -1,54 +1,58 @@
-import logging
-
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import StreamingResponse
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import AppBaseException
+from app.db.session import get_db
 from app.models.team import Team
 from app.schemas.chat import ChatCompletionRequest, ChatCompletionResponse
 from app.services.authentication import get_current_team
 from app.services.gateway_service import GatewayService
-from app.services.routing_service import parse_chaos_header
 
-logger = logging.getLogger(__name__)
-router = APIRouter(prefix="/v1", tags=["Gateway"])
+router = APIRouter(prefix="/v1", tags=["gateway"])
 
 
-def get_gateway_service() -> GatewayService:
-    """Dependency provider for GatewayService."""
-    return GatewayService()
+def get_gateway_service(request: Request) -> GatewayService:
+    """Provide a shared GatewayService instance from app.state."""
+    svc: GatewayService | None = getattr(request.app.state, "gateway_service", None)
+    if svc is None:
+        svc = GatewayService()
+        request.app.state.gateway_service = svc
+    return svc
 
 
-@router.post("/chat/completions", response_model=ChatCompletionResponse)
-async def chat_completions(
-    request: ChatCompletionRequest,
+@router.post("/chat/completions", response_model=None)
+async def create_chat_completion(
+    payload: ChatCompletionRequest,
+    request: Request,
     team: Team = Depends(get_current_team),
-    x_tomato_chaos: str | None = Header(default=None, alias="X-Tomato-Chaos"),
     gateway: GatewayService = Depends(get_gateway_service),
+    db: AsyncSession = Depends(get_db),
+    x_tomato_chaos: str | None = Header(default=None, alias="X-Tomato-Chaos"),
 ) -> ChatCompletionResponse | StreamingResponse:
-    """OpenAI-compatible chat completions endpoint with streaming and tool support."""
-    try:
-        logger.info("POST /v1/chat/completions started team=%s model=%s", team.name, request.model)
-        chaos_provider = parse_chaos_header(x_tomato_chaos)
-        if request.stream:
-            stream = gateway.stream_chat_completion(
-                request=request,
-                team=team,
-                chaos_provider=chaos_provider,
-            )
-            return StreamingResponse(stream, media_type="text/event-stream")
-
-        return await gateway.execute_chat_completion(
-            request=request,
+    """OpenAI-compatible chat completions endpoint (non-streaming and SSE)."""
+    req_id = getattr(request.state, "request_id", None)
+    if payload.stream:
+        provider, model_name, call_record = await gateway.prepare_stream(
             team=team,
-            chaos_provider=chaos_provider,
+            request=payload,
+            chaos_header=x_tomato_chaos,
+            db=db,
+            request_id=req_id,
         )
-    except AppBaseException:
-        logger.info("Centralized exception detected; passing to global handler")
-        raise
-    except Exception as exc:
-        logger.error("Non-centralized error in API layer", exc_info=exc)
-        raise HTTPException(
-            status_code=500,
-            detail="An unexpected error occurred in the API layer",
-        ) from exc
+        return StreamingResponse(
+            gateway.stream_chat_completion(
+                provider,
+                model_name,
+                payload,
+                db=db,
+                call_record=call_record,
+            ),
+            media_type="text/event-stream",
+        )
+    return await gateway.chat_completion(
+        team=team,
+        request=payload,
+        chaos_header=x_tomato_chaos,
+        db=db,
+        request_id=req_id,
+    )
