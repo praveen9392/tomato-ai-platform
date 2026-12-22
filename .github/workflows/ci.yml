@@ -17,7 +17,7 @@ jobs:
       DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/tomato_db
       LLM_MODE: mock
       ALLOW_REAL_PROVIDER_CALLS: "false"
-      EVAL_ENDPOINTS_ENABLED: "false"
+      EVAL_ENDPOINTS_ENABLED: "true"
 
     steps:
       - name: Checkout repository
