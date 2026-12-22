@@ -30,10 +30,20 @@ class MistralProvider:
     base_url = "https://api.mistral.ai/v1/chat/completions"
 
     def __init__(self, api_key: str | None = None, timeout: float | None = None) -> None:
-        self._api_key = api_key if api_key is not None else settings.MISTRAL_API_KEY
+        if api_key is not None:
+            self._api_key: str | None = api_key
+        elif settings.MISTRAL_API_KEY is not None:
+            self._api_key = settings.MISTRAL_API_KEY.get_secret_value()
+        else:
+            self._api_key = None
         self._timeout = timeout if timeout is not None else settings.REQUEST_TIMEOUT_SECONDS
 
     def _ensure_api_key(self) -> str:
+        if settings.LLM_MODE != "real" or not settings.ALLOW_REAL_PROVIDER_CALLS:
+            raise ProviderError(
+                "Mistral real provider is disabled in mock mode",
+                status_code=503,
+            )
         if not self._api_key:
             raise ProviderError("MISTRAL_API_KEY is not configured", status_code=503)
         return self._api_key

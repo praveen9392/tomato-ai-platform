@@ -22,5 +22,7 @@ htmlcov/
 .DS_Store
 Thumbs.db
 
-# Agents
+# Agents / toolkit_ignore
 .agents/
+.opencode/
+AGENTS.md

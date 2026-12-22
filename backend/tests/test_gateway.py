@@ -161,7 +161,7 @@ def test_eval_endpoints() -> None:
 
         prov_resp = c.get("/api/eval/providers")
         assert prov_resp.status_code == 200
-        assert prov_resp.json()["providers"] == ["gemini", "mistral"]
+        assert prov_resp.json()["providers"] == ["gemini", "groq"]
     app.dependency_overrides.clear()
 
 

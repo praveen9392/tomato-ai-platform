@@ -26,14 +26,30 @@ class GeminiProvider:
 
     name = "gemini"
     default_model = "gemini-2.0-flash"
-    supported_models = ("gemini-2.0-flash", "gemini-1.5-flash", "gemini-1.5-pro")
+    supported_models: tuple[str, ...] = (
+        "gemini-2.0-flash",
+        "gemini-1.5-flash",
+        "gemini-1.5-pro",
+    )
     base_url = "https://generativelanguage.googleapis.com/v1beta/models"
 
     def __init__(self, api_key: str | None = None, timeout: float | None = None) -> None:
-        self._api_key = api_key if api_key is not None else settings.GEMINI_API_KEY
+        if api_key is not None:
+            self._api_key: str | None = api_key
+        elif settings.GOOGLE_API_KEY is not None:
+            self._api_key = settings.GOOGLE_API_KEY.get_secret_value()
+        elif settings.GEMINI_API_KEY is not None:
+            self._api_key = settings.GEMINI_API_KEY.get_secret_value()
+        else:
+            self._api_key = None
         self._timeout = timeout if timeout is not None else settings.REQUEST_TIMEOUT_SECONDS
 
     def _ensure_api_key(self) -> str:
+        if settings.LLM_MODE != "real" or not settings.ALLOW_REAL_PROVIDER_CALLS:
+            raise ProviderError(
+                "Gemini real provider is disabled in mock mode",
+                status_code=503,
+            )
         if not self._api_key:
             raise ProviderError("GEMINI_API_KEY is not configured", status_code=503)
         return self._api_key
@@ -52,11 +68,17 @@ class GeminiProvider:
                 parts.append({"text": msg.content})
             if msg.tool_calls:
                 for tc in msg.tool_calls:
+                    try:
+                        parsed_args = json.loads(tc.function.arguments or "{}")
+                    except ValueError as exc:
+                        raise ProviderError(
+                            "Invalid JSON in tool call arguments", status_code=400
+                        ) from exc
                     parts.append(
                         {
                             "functionCall": {
                                 "name": tc.function.name,
-                                "args": json.loads(tc.function.arguments or "{}"),
+                                "args": parsed_args,
                             }
                         }
                     )
@@ -102,7 +124,11 @@ class GeminiProvider:
 
         try:
             async with httpx.AsyncClient(timeout=self._timeout) as client:
-                resp = await client.post(url, params={"key": api_key}, json=payload)
+                resp = await client.post(
+                    url,
+                    headers={"x-goog-api-key": api_key},
+                    json=payload,
+                )
                 resp.raise_for_status()
                 data = resp.json()
         except httpx.TimeoutException as exc:
