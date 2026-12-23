@@ -52,3 +52,12 @@ class NoAvailableProviderError(AppBaseException):
 
     def __init__(self, message: str = "All LLM providers failed") -> None:
         super().__init__(message=message, status_code=503)
+
+
+class OutputValidationError(AppBaseException):
+    """Raised when structured LLM output fails JSON-schema validation after repair."""
+
+    code = "output_validation_error"
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message=message, status_code=422)

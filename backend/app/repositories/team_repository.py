@@ -1,7 +1,9 @@
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.exceptions import AppBaseException
 from app.models.api_key import APIKey
 from app.models.team import Team
 
@@ -53,6 +55,6 @@ class TeamRepository:
             self._db.add(api_key)
             await self._db.commit()
             return team
-        except Exception:
+        except SQLAlchemyError as exc:
             await self._db.rollback()
-            raise
+            raise AppBaseException("Team store unavailable", status_code=503) from exc

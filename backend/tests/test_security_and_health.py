@@ -217,7 +217,7 @@ async def test_streaming_quota_reserves_and_completes(monkeypatch: pytest.Monkey
         messages=[ChatMessage(role="user", content="hi")],
     )
     db = AsyncMock()
-    provider, model_name, call_record = await svc.prepare_stream(
+    provider, model_name, call_record, _ = await svc.prepare_stream(
         team=team,  # type: ignore[arg-type]
         request=req,
         db=db,

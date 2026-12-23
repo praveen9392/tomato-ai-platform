@@ -61,6 +61,7 @@ class ChatCompletionRequest(BaseModel):
     stream: bool = False
     tools: list[ToolDefinition] | None = None
     tool_choice: str | dict[str, object] | None = None
+    response_format: dict[str, object] | None = None
 
 
 class UsageInfo(BaseModel):
