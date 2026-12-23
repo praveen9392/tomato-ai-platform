@@ -28,6 +28,8 @@ class Settings(BaseSettings):
 
     EVAL_ENDPOINTS_ENABLED: bool = False
     REQUEST_TIMEOUT_SECONDS: float = 30.0
+    SEMANTIC_CACHE_THRESHOLD: float = Field(0.85, ge=0.0, le=1.0)
+    SEMANTIC_CACHE_TTL_SECONDS: int = Field(300, ge=1)
 
     @model_validator(mode="after")
     def validate_real_mode_safeguards(self) -> "Settings":

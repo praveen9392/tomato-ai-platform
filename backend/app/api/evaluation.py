@@ -4,7 +4,6 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.exceptions import AppBaseException
 from app.db.session import get_db
 from app.repositories.team_repository import TeamRepository
 from app.schemas.evaluation import (
@@ -36,19 +35,9 @@ async def create_eval_team(
 ) -> EvalTeamCreateResponse:
     """Create an evaluation team and return its generated API key."""
     _ensure_eval_enabled()
-    try:
-        logger.info("POST /api/eval/team started")
-        raw_key = await team_service.create_eval_team(payload or EvalTeamCreateRequest())
-        return EvalTeamCreateResponse(api_key=raw_key)
-    except AppBaseException:
-        logger.info("Centralized exception detected; passing to global handler")
-        raise
-    except Exception as exc:
-        logger.error("Non-centralized error in API layer", exc_info=exc)
-        raise HTTPException(
-            status_code=500,
-            detail="An unexpected error occurred in the API layer",
-        ) from exc
+    logger.info("POST /api/eval/team started")
+    raw_key = await team_service.create_eval_team(payload or EvalTeamCreateRequest())
+    return EvalTeamCreateResponse(api_key=raw_key)
 
 
 @router.get("/providers", response_model=EvalProvidersResponse)

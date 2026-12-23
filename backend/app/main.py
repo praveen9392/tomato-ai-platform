@@ -53,16 +53,25 @@ async def request_context_middleware(
 @app.exception_handler(AppBaseException)
 async def centralized_exception_handler(request: Request, exc: AppBaseException) -> JSONResponse:
     """Global handler for all centralized AppBaseException instances."""
-    logger.warning(
-        "[GlobalHandler] %s -> %s: %s",
-        request.url.path,
-        exc.status_code,
-        exc.message,
-    )
+    if exc.status_code >= 500:
+        logger.error(
+            "[GlobalHandler] %s -> %s: %s",
+            request.url.path,
+            exc.status_code,
+            exc.message,
+            exc_info=exc,
+        )
+    else:
+        logger.warning(
+            "[GlobalHandler] %s -> %s: %s",
+            request.url.path,
+            exc.status_code,
+            exc.message,
+        )
     return JSONResponse(
         status_code=exc.status_code,
         content={
-            "error": exc.__class__.__name__,
+            "error": exc.code,
             "detail": exc.message,
             "request_id": request_id_var.get(),
         },
@@ -89,9 +98,13 @@ async def validation_exception_handler(
 
 
 @app.exception_handler(Exception)
-async def unhandled_exception_handler(request: Request, _exc: Exception) -> JSONResponse:
+async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     """Catch-all handler for unexpected errors with a single boundary log."""
-    logger.exception("Unhandled error on %s", request.url.path)
+    logger.error(
+        "Unhandled error on %s",
+        request.url.path,
+        exc_info=(exc.__class__, exc, exc.__traceback__),
+    )
     return JSONResponse(
         status_code=500,
         content={

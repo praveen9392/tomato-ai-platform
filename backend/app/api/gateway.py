@@ -31,21 +31,26 @@ async def create_chat_completion(
 ) -> ChatCompletionResponse | StreamingResponse:
     """OpenAI-compatible chat completions endpoint (non-streaming and SSE)."""
     req_id = getattr(request.state, "request_id", None)
+    api_key_id = getattr(request.state, "api_key_id", None)
     if payload.stream:
-        provider, model_name, call_record = await gateway.prepare_stream(
+        provider, model_name, call_record, sanitized_payload = await gateway.prepare_stream(
             team=team,
             request=payload,
             chaos_header=x_tomato_chaos,
             db=db,
             request_id=req_id,
+            api_key_id=api_key_id,
         )
         return StreamingResponse(
             gateway.stream_chat_completion(
                 provider,
                 model_name,
-                payload,
+                sanitized_payload,
                 db=db,
                 call_record=call_record,
+                team=team,
+                api_key_id=api_key_id,
+                request_id=req_id,
             ),
             media_type="text/event-stream",
         )
@@ -55,4 +60,15 @@ async def create_chat_completion(
         chaos_header=x_tomato_chaos,
         db=db,
         request_id=req_id,
+        api_key_id=api_key_id,
     )
+
+
+@router.get("/cache/metrics")
+async def get_cache_metrics(
+    team: Team = Depends(get_current_team),
+    gateway: GatewayService = Depends(get_gateway_service),
+) -> dict[str, float | int]:
+    """Return semantic cache hit/miss metrics."""
+    _ = team
+    return gateway.cache_metrics()
