@@ -1,10 +1,14 @@
+import time
+
 from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.exceptions import AppBaseException
 from app.db.session import get_db
 from app.models.team import Team
 from app.schemas.chat import ChatCompletionRequest, ChatCompletionResponse
+from app.services import observability_service
 from app.services.authentication import get_current_team
 from app.services.gateway_service import GatewayService
 
@@ -54,14 +58,53 @@ async def create_chat_completion(
             ),
             media_type="text/event-stream",
         )
-    return await gateway.chat_completion(
-        team=team,
-        request=payload,
-        chaos_header=x_tomato_chaos,
-        db=db,
-        request_id=req_id,
-        api_key_id=api_key_id,
+    prompt_preview = payload.messages[-1].content if payload.messages else None
+    start = time.perf_counter()
+    try:
+        resp = await gateway.chat_completion(
+            team=team,
+            request=payload,
+            chaos_header=x_tomato_chaos,
+            db=db,
+            request_id=req_id,
+            api_key_id=api_key_id,
+        )
+    except AppBaseException as exc:
+        elapsed_ms = round((time.perf_counter() - start) * 1000, 3)
+        observability_service.emit_trace(
+            request_id=req_id or "err",
+            team_id=team.id,
+            route="/v1/chat/completions",
+            provider="gateway",
+            model=payload.model,
+            input_tokens=0,
+            output_tokens=0,
+            estimated_cost_inr=0.0,
+            latency_ms=elapsed_ms,
+            status="error",
+            error_category=exc.code,
+            prompt_preview=prompt_preview,
+        )
+        raise
+
+    elapsed_ms = round((time.perf_counter() - start) * 1000, 3)
+    observability_service.emit_trace(
+        request_id=req_id or resp.id,
+        team_id=team.id,
+        route="/v1/chat/completions",
+        provider=getattr(resp, "provider", "mock"),
+        model=resp.model,
+        input_tokens=resp.usage.prompt_tokens,
+        output_tokens=resp.usage.completion_tokens,
+        estimated_cost_inr=getattr(resp, "cost_inr", 0.0),
+        latency_ms=elapsed_ms,
+        cache_hit=getattr(resp, "cache_hit", False),
+        fallback_used=getattr(resp, "fallback_used", False),
+        retry_count=0,
+        status="success",
+        prompt_preview=prompt_preview,
     )
+    return resp
 
 
 @router.get("/cache/metrics")

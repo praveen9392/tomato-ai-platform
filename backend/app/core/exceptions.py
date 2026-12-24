@@ -61,3 +61,21 @@ class OutputValidationError(AppBaseException):
 
     def __init__(self, message: str) -> None:
         super().__init__(message=message, status_code=422)
+
+
+class NotFoundError(AppBaseException):
+    """Raised when a requested resource does not exist."""
+
+    code = "not_found"
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message=message, status_code=404)
+
+
+class ValidationError(AppBaseException):
+    """Raised when a domain validation rule is violated."""
+
+    code = "validation_error"
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message=message, status_code=422)
