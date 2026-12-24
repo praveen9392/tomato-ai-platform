@@ -1,26 +1,43 @@
 import logging
 import time
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from app.api.eval_runner import router as eval_runner_router
 from app.api.evaluation import router as evaluation_router
 from app.api.gateway import router as gateway_router
 from app.api.health import router as health_router
+from app.api.observability import router as observability_router
+from app.api.prompts import router as prompts_router
+from app.api.refund_agent import router as refund_agent_router
 from app.core.config import settings
 from app.core.exceptions import AppBaseException
 from app.core.logging import configure_logging, request_id_var
+from app.services import observability_service
 
 configure_logging(json_logs=settings.APP_ENV != "development")
 logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
+    """Start background observability trace worker and drain on shutdown."""
+    observability_service.start_trace_worker()
+    yield
+    await observability_service.flush_traces()
+    await observability_service.stop_trace_worker()
+
 
 app = FastAPI(
     title=settings.APP_NAME,
     description="Multi-tenant LLM Gateway Platform",
     version="0.1.0",
+    lifespan=lifespan,
 )
 
 
@@ -118,6 +135,10 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
 app.include_router(health_router)
 app.include_router(gateway_router)
 app.include_router(evaluation_router)
+app.include_router(prompts_router)
+app.include_router(eval_runner_router)
+app.include_router(observability_router)
+app.include_router(refund_agent_router)
 
 
 @app.get("/")
