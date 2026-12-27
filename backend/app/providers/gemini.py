@@ -25,11 +25,8 @@ class GeminiProvider:
     """Adapter for Google Gemini REST API."""
 
     name = "gemini"
-    default_model = "gemini-2.5-flash"
-    supported_models: tuple[str, ...] = (
-        "gemini-2.5-flash",
-        "gemini-2.5-pro",
-    )
+    default_model = "gemini-4-hydrogen"
+    supported_models: tuple[str, ...] = ("gemini-4-hydrogen",)
     base_url = "https://generativelanguage.googleapis.com/v1beta/models"
 
     def __init__(self, api_key: str | None = None, timeout: float | None = None) -> None:

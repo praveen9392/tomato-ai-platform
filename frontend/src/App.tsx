@@ -74,7 +74,7 @@ export default function App() {
   const [versionA, setVersionA] = useState(1);
   const [versionB, setVersionB] = useState(2);
   const [modelA, setModelA] = useState("openai/gpt-oss-120b");
-  const [modelB, setModelB] = useState("gemini-2.5-flash");
+  const [modelB, setModelB] = useState("gemini-4-hydrogen");
 
   // Refund agent state
   const [orderId, setOrderId] = useState("ORD-100");
@@ -584,7 +584,7 @@ export default function App() {
                 <select aria-label="Model selection" value={model} onChange={(e) => setModel(e.target.value)}>
                   <option value="auto">auto (Team Policy)</option>
                   <option value="openai/gpt-oss-120b">Groq — openai/gpt-oss-120b</option>
-                  <option value="gemini-2.5-flash">Gemini — gemini-2.5-flash</option>
+                  <option value="gemini-4-hydrogen">Gemini — gemini-4-hydrogen</option>
                   <option value="command-a-03-2025">Cohere — command-a-03-2025</option>
                 </select>
                 <Button onClick={runChat} loading={busy}>
@@ -893,7 +893,7 @@ export default function App() {
                 />
                 <select aria-label="Model A" value={modelA} onChange={(e) => setModelA(e.target.value)}>
                   <option value="openai/gpt-oss-120b">Groq — openai/gpt-oss-120b</option>
-                  <option value="gemini-2.5-flash">Gemini — gemini-2.5-flash</option>
+                  <option value="gemini-4-hydrogen">Gemini — gemini-4-hydrogen</option>
                   <option value="command-a-03-2025">Cohere — command-a-03-2025</option>
                 </select>
                 <span>vs</span>
@@ -906,7 +906,7 @@ export default function App() {
                   style={{ width: 80 }}
                 />
                 <select aria-label="Model B" value={modelB} onChange={(e) => setModelB(e.target.value)}>
-                  <option value="gemini-2.5-flash">Gemini — gemini-2.5-flash</option>
+                  <option value="gemini-4-hydrogen">Gemini — gemini-4-hydrogen</option>
                   <option value="command-a-03-2025">Cohere — command-a-03-2025</option>
                   <option value="openai/gpt-oss-120b">Groq — openai/gpt-oss-120b</option>
                 </select>
