@@ -23,6 +23,8 @@ services:
         sync: false
       - key: GEMINI_API_KEY
         sync: false
+      - key: COHERE_API_KEY
+        sync: false
 
   - type: web
     name: tomato-ai-frontend

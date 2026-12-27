@@ -585,6 +585,7 @@ export default function App() {
                   <option value="auto">auto (Team Policy)</option>
                   <option value="openai/gpt-oss-120b">Groq — openai/gpt-oss-120b</option>
                   <option value="gemini-2.5-flash">Gemini — gemini-2.5-flash</option>
+                  <option value="command-a-03-2025">Cohere — command-a-03-2025</option>
                 </select>
                 <Button onClick={runChat} loading={busy}>
                   Send Completion
@@ -893,6 +894,7 @@ export default function App() {
                 <select aria-label="Model A" value={modelA} onChange={(e) => setModelA(e.target.value)}>
                   <option value="openai/gpt-oss-120b">Groq — openai/gpt-oss-120b</option>
                   <option value="gemini-2.5-flash">Gemini — gemini-2.5-flash</option>
+                  <option value="command-a-03-2025">Cohere — command-a-03-2025</option>
                 </select>
                 <span>vs</span>
                 <input
@@ -905,6 +907,7 @@ export default function App() {
                 />
                 <select aria-label="Model B" value={modelB} onChange={(e) => setModelB(e.target.value)}>
                   <option value="gemini-2.5-flash">Gemini — gemini-2.5-flash</option>
+                  <option value="command-a-03-2025">Cohere — command-a-03-2025</option>
                   <option value="openai/gpt-oss-120b">Groq — openai/gpt-oss-120b</option>
                 </select>
                 <Button onClick={runComparisonEval} loading={busy}>

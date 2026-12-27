@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     GOOGLE_API_KEY: SecretStr | None = None
     GROQ_API_KEY: SecretStr | None = None
     GEMINI_API_KEY: SecretStr | None = None
+    COHERE_API_KEY: SecretStr | None = None
     MISTRAL_API_KEY: SecretStr | None = None
 
     EVAL_ENDPOINTS_ENABLED: bool = False

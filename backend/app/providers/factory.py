@@ -1,5 +1,6 @@
 from app.core.config import settings
 from app.providers.base import LLMProvider
+from app.providers.cohere import CohereProvider
 from app.providers.gemini import GeminiProvider
 from app.providers.groq import GroqProvider
 from app.providers.mock import MockProvider
@@ -23,5 +24,10 @@ class ProviderFactory:
                     default_model=GroqProvider.default_model,
                     supported_models=GroqProvider.supported_models,
                 ),
+                MockProvider(
+                    name="cohere",
+                    default_model=CohereProvider.default_model,
+                    supported_models=CohereProvider.supported_models,
+                ),
             ]
-        return [GeminiProvider(), GroqProvider()]
+        return [GeminiProvider(), GroqProvider(), CohereProvider()]
