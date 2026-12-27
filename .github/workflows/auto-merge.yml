@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   auto-merge:
-    if: github.event.label.name == 'approved-and-done'
+    if: github.event.label.name == 'approved'
     runs-on: ubuntu-latest
     steps:
       - name: Merge PR into main
