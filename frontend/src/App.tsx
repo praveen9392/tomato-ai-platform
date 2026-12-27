@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiFetch, formatRelativeTime } from "./api";
+import { GatewayTopology3D } from "./components/GatewayTopology3D";
 import { Badge, Button, CodeBlock, EmptyState, Modal, SkeletonRows, ToastStack } from "./components/UI";
 import {
   ChatResponse,
@@ -423,7 +424,9 @@ export default function App() {
           )}
 
           {tab === "gateway" && (
-            <div className="card">
+            <>
+              <GatewayTopology3D activePulse={busy} />
+              <div className="card">
               <h2>OpenAI-Compatible Gateway Playground</h2>
               <div className="row" style={{ marginBottom: 12 }}>
                 <select aria-label="Model selection" value={model} onChange={(e) => setModel(e.target.value)}>
@@ -451,7 +454,8 @@ export default function App() {
                   <CodeBlock data={chatResp} />
                 </div>
               )}
-            </div>
+              </div>
+            </>
           )}
 
           {tab === "observability" && (
