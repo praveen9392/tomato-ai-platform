@@ -30,16 +30,10 @@ services:
     rootDir: frontend
     buildCommand: npm ci && npm run build
     staticPublishPath: dist
+    envVars:
+      - key: VITE_API_BASE_URL
+        sync: false
     routes:
-      - type: rewrite
-        source: /v1/*
-        destination: https://tomato-ai-backend.onrender.com/v1/*
-      - type: rewrite
-        source: /api/*
-        destination: https://tomato-ai-backend.onrender.com/api/*
-      - type: rewrite
-        source: /health/*
-        destination: https://tomato-ai-backend.onrender.com/health/*
       - type: rewrite
         source: /*
         destination: /index.html
