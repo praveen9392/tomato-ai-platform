@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { apiFetch, formatRelativeTime } from "./api";
+import { apiFetch, apiUrl, formatRelativeTime } from "./api";
 import { GatewayTopology3D } from "./components/GatewayTopology3D";
 import { Badge, Button, CodeBlock, EmptyState, Modal, SkeletonRows, ToastStack } from "./components/UI";
 import {
@@ -117,7 +117,7 @@ export default function App() {
         authMode === "signup"
           ? { email: authEmail, password: authPassword, full_name: authName }
           : { email: authEmail, password: authPassword };
-      const res = await fetch(endpoint, {
+      const res = await fetch(apiUrl(endpoint), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -148,7 +148,7 @@ export default function App() {
   }
 
   const checkHealth = useCallback(() => {
-    fetch("/health/ready")
+    fetch(apiUrl("/health/ready"))
       .then((r) => setHealth(r.ok ? "ready" : "error"))
       .catch(() => setHealth("error"));
   }, []);

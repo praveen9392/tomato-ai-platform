@@ -1,3 +1,12 @@
+export const API_BASE_URL = (
+  (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_API_BASE_URL ?? ""
+).replace(/\/+$/, "");
+
+export function apiUrl(path: string): string {
+  if (/^https?:\/\//.test(path)) return path;
+  return `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`;
+}
+
 export class ApiError extends Error {
   status: number;
 
@@ -21,7 +30,7 @@ export async function apiFetch<T>(
     headers.Authorization = `Bearer ${apiKey.trim()}`;
   }
 
-  const res = await fetch(url, { ...init, headers });
+  const res = await fetch(apiUrl(url), { ...init, headers });
   if (res.status === 401) {
     onUnauthorized?.();
     throw new ApiError(401, "Session expired or invalid API key. Create a demo team or paste a valid key.");
