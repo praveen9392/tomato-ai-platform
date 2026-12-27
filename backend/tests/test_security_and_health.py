@@ -35,7 +35,7 @@ def test_settings_validation_rejects_invalid_mode_and_unbounded_limit() -> None:
         Settings(
             DATABASE_URL="postgresql+asyncpg://u:p@localhost/db",
             JWT_SECRET=valid_jwt,  # type: ignore[arg-type]
-            REAL_PROVIDER_CALL_LIMIT=5,
+            REAL_PROVIDER_CALL_LIMIT=-1,
         )
 
     with pytest.raises(ValidationError):
