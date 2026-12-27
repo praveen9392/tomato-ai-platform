@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     # Provider execution mode and real-call safety gates
     LLM_MODE: Literal["mock", "real"] = "mock"
     ALLOW_REAL_PROVIDER_CALLS: bool = False
-    REAL_PROVIDER_CALL_LIMIT: int = Field(3, ge=0, le=3)
+    REAL_PROVIDER_CALL_LIMIT: int = Field(0, ge=0)
     REAL_PROVIDER_RETRIES: int = Field(0, ge=0, le=0)
 
     GOOGLE_API_KEY: SecretStr | None = None
