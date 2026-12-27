@@ -32,10 +32,7 @@ services:
     staticPublishPath: dist
     envVars:
       - key: VITE_API_BASE_URL
-        fromService:
-          type: web
-          name: tomato-ai-backend
-          property: url
+        sync: false
     routes:
       - type: rewrite
         source: /*
