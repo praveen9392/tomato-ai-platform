@@ -2,6 +2,8 @@
 __pycache__/
 *.py[cod]
 .venv/
+frontend/dist/
+frontend/node_modules/
 venv/
 
 # Environment

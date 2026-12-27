@@ -15,12 +15,12 @@ class ProviderFactory:
             return [
                 MockProvider(
                     name="gemini",
-                    default_model="gemini-2.0-flash",
+                    default_model=GeminiProvider.default_model,
                     supported_models=GeminiProvider.supported_models,
                 ),
                 MockProvider(
                     name="groq",
-                    default_model="llama-3.1-8b-instant",
+                    default_model=GroqProvider.default_model,
                     supported_models=GroqProvider.supported_models,
                 ),
             ]

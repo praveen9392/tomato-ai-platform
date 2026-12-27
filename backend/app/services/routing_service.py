@@ -14,9 +14,10 @@ class ProviderMetrics:
     quality_score: float
 
 
+# Distinct orderings: cheapest -> gemini, fastest -> groq, best_quality -> groq.
 PROVIDER_CATALOG: dict[str, ProviderMetrics] = {
-    "gemini": ProviderMetrics(cost_per_1k_inr=0.08, latency_ms=220, quality_score=0.92),
-    "groq": ProviderMetrics(cost_per_1k_inr=0.05, latency_ms=110, quality_score=0.86),
+    "gemini": ProviderMetrics(cost_per_1k_inr=0.04, latency_ms=240, quality_score=0.88),
+    "groq": ProviderMetrics(cost_per_1k_inr=0.05, latency_ms=110, quality_score=0.92),
     "mistral": ProviderMetrics(cost_per_1k_inr=0.12, latency_ms=260, quality_score=0.90),
 }
 

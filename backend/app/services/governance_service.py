@@ -62,8 +62,12 @@ async def check_team_budgets(
 ) -> None:
     """Verify that the team has not exceeded its token or INR spend budget."""
     if db is None:
+        logger.warning(
+            "budget check skipped: no db session (team_id=%s)", getattr(team, "id", None)
+        )
         return
     if not isinstance(getattr(team, "id", None), uuid.UUID):
+        logger.warning("budget check skipped: non-UUID team id (%r)", getattr(team, "id", None))
         return
 
     stmt = select(
@@ -80,7 +84,10 @@ async def check_team_budgets(
             f"Team token budget exceeded ({int(used_tokens)}/{int(team.token_budget)} tokens)"
         )
 
-    if float(used_inr) >= float(team.budget_inr):
+    # Project this request's INR cost (cheapest-rate estimate) so a request
+    # that itself crosses the INR budget is rejected, not just the next one.
+    projected_inr = float(used_inr) + estimate_cost_inr("groq", estimated_tokens)
+    if float(used_inr) >= float(team.budget_inr) or projected_inr > float(team.budget_inr):
         raise RateLimitOrBudgetError(
             f"Team INR spend budget exceeded "
             f"({float(used_inr):.4f}/{float(team.budget_inr):.2f} INR)"
@@ -101,8 +108,10 @@ async def record_usage(
 ) -> UsageRecord | None:
     """Persist and commit a UsageRecord for the completed request."""
     if db is None:
+        logger.warning("usage recording skipped: no db session (team_id=%s)", team_id)
         return None
     if not isinstance(team_id, uuid.UUID):
+        logger.warning("usage recording skipped: non-UUID team id (%r)", team_id)
         return None
 
     is_simulated = settings.LLM_MODE == "mock" or provider_name == "mock"

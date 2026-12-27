@@ -12,11 +12,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.session import AsyncSessionLocal
 from app.models.real_provider_quota import RealProviderQuota
 from app.models.trace import TraceEvent
+from app.services.guardrails_service import redact_pii
 
 logger = logging.getLogger(__name__)
 
 _SECRET_PATTERNS = [
     (re.compile(r"(Bearer\s+)[A-Za-z0-9\-._~+/]+=*", re.IGNORECASE), r"\1[REDACTED]"),
+    (re.compile(r"\btomato_sk_[A-Za-z0-9\-_]+"), "[REDACTED_KEY]"),
     (re.compile(r"\b(sk-|gsk_|AIza)[A-Za-z0-9\-_]{8,}"), "[REDACTED_KEY]"),
     (re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"), "[REDACTED_EMAIL]"),
     (re.compile(r"\b(?:\+91[\-\s]?)?[6-9]\d{9}\b"), "[REDACTED_PHONE]"),
@@ -26,10 +28,10 @@ _SECRET_PATTERNS = [
 
 
 def redact_sensitive_text(text: str | None, max_len: int = 200) -> str | None:
-    """Redact API keys, tokens, emails, and phone numbers before trace creation."""
+    """Redact API keys, tokens, and PII (email, phone, PAN, Aadhaar) before trace creation."""
     if not text:
         return text
-    redacted = text
+    redacted = redact_pii(text)
     for pattern, replacement in _SECRET_PATTERNS:
         redacted = pattern.sub(replacement, redacted)
     return redacted[:max_len]

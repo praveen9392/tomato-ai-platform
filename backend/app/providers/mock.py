@@ -60,7 +60,7 @@ class MockProvider:
         content: str | None = f"[mock:{self.name}] {last_user}".strip()
         finish_reason = "stop"
 
-        if request.tools:
+        if request.tools and not any(m.role == "tool" for m in request.messages):
             first_tool = request.tools[0]
             tool_name = first_tool.function.name
             tool_calls = [

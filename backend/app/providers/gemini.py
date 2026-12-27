@@ -25,11 +25,10 @@ class GeminiProvider:
     """Adapter for Google Gemini REST API."""
 
     name = "gemini"
-    default_model = "gemini-2.0-flash"
+    default_model = "gemini-2.5-flash"
     supported_models: tuple[str, ...] = (
-        "gemini-2.0-flash",
-        "gemini-1.5-flash",
-        "gemini-1.5-pro",
+        "gemini-2.5-flash",
+        "gemini-2.5-pro",
     )
     base_url = "https://generativelanguage.googleapis.com/v1beta/models"
 
@@ -42,7 +41,9 @@ class GeminiProvider:
             self._api_key = settings.GEMINI_API_KEY.get_secret_value()
         else:
             self._api_key = None
-        self._timeout = timeout if timeout is not None else settings.REQUEST_TIMEOUT_SECONDS
+        self._timeout = (
+            timeout if timeout is not None else max(float(settings.REQUEST_TIMEOUT_SECONDS), 60.0)
+        )
 
     def _ensure_api_key(self) -> str:
         if settings.LLM_MODE != "real" or not settings.ALLOW_REAL_PROVIDER_CALLS:
@@ -140,8 +141,13 @@ class GeminiProvider:
             ) from exc
         except httpx.HTTPError as exc:
             raise ProviderError("Gemini transport error", status_code=502) from exc
+        except ValueError as exc:
+            raise ProviderError("Gemini returned malformed response", status_code=502) from exc
 
-        return self._parse_response(data, model)
+        try:
+            return self._parse_response(data, model)
+        except (ValueError, KeyError, AttributeError, TypeError, IndexError) as exc:
+            raise ProviderError("Gemini returned malformed response", status_code=502) from exc
 
     def _parse_response(self, data: dict, model: str) -> ChatCompletionResponse:
         candidates = data.get("candidates", [])

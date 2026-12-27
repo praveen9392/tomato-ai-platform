@@ -1,5 +1,14 @@
-# Architecture Decisions
+# Architecture Decision Records (ADRs)
 
-- **ADR-001 Mock-First Default**: `LLM_MODE=mock` is the default; real adapters require both `LLM_MODE=real` and `ALLOW_REAL_PROVIDER_CALLS=true`.
-- **ADR-002 Secrets in `.env` Only**: Provider keys use `SecretStr` in `Settings`; team API keys are stored as SHA-256 hashes only.
-- **ADR-003 App-Scoped Circuit Breakers**: `GatewayService` is stored on `app.state` so breaker state persists across requests.
+This document captures the core engineering decisions, rejected alternatives, and explicit trade-offs made across **Tomato AI Platform**.
+
+## Decision Matrix
+
+| ADR ID | Domain | Chosen Design | Rejected Alternatives | Engineering Trade-offs & Rationale | Failure-Mode Mitigation |
+|---|---|---|---|---|---|
+| **ADR-001** | **Provider Isolation** | Strict adapter pattern (`providers/{base,mock,gemini,groq}.py`); zero provider SDK/HTTP imports outside `providers/`. | Direct `httpx`/SDK calls inside `gateway_service.py` or agent services. | Slightly more boilerplate per provider, but guarantees uniform timeout, retry, circuit-breaker, and mock/real parity. | `ProviderError(502)` boundary + circuit breaker opens on consecutive 5xx/timeouts. |
+| **ADR-002** | **Real-Call Quota Gate** | PostgreSQL `real_provider_quota` row locked with `SELECT ... FOR UPDATE` and committed *before* upstream HTTP call. | In-memory counter or post-call decrement. | Adds 1 DB round-trip (~2–4 ms) in real mode, but eliminates race conditions and guarantees the global cap is never exceeded under concurrency. | Attempt is counted even if upstream fails; `ALLOW_REAL_PROVIDER_CALLS=false` acts as a hard kill-switch. |
+| **ADR-003** | **Async Observability** | Bounded `asyncio.Queue(maxsize=1000)` + `put_nowait` + background worker started in FastAPI `lifespan`. | Synchronous DB `INSERT` on the `/v1/chat/completions` hot path, or external Kafka/Celery. | Zero added latency on chat responses and zero extra infra cost; bounded queue drops oldest/excess under extreme spike rather than OOMing. | `flush_traces()` drains queued events on graceful shutdown; PII/secrets redacted *before* enqueue. |
+| **ADR-004** | **Semantic Cache Safety** | Tenant-isolated (`team_id`) cache with cosine similarity (`>= 0.85`), parameter signature match, and **numeric-token exact-match guard**. | Global cache or pure embedding similarity without numeric guards. | Prevents cross-tenant data leakage and stops `"Order 123"` from matching `"Order 124"` (false cache hits). | TTL eviction + `cache_hit` flag surfaced in traces and `/v1/cache/metrics`. |
+| **ADR-005** | **Multi-Tenant Data Isolation** | Composite primary key `(order_id, team_id)` on `mock_orders` and `team_id` scoping on all queries/unique constraints. | Global `order_id` PK with application-level filtering only. | Slightly more complex FK (`ForeignKeyConstraint` on `(order_id, team_id)`), but enforces tenant isolation at the database engine level. | Database rejects any cross-tenant reference or collision with `IntegrityError`. |
+| **ADR-006** | **Auth & Secret Hygiene** | PBKDF2-HMAC-SHA256 (`100,000` iterations, 16-byte random salt) for passwords; HS256 JWT signed with dedicated `JWT_SECRET` (`SecretStr`); SHA-256 hash-only API keys. | Plaintext/unsalted passwords, `DATABASE_URL` as JWT secret, or storing raw API keys. | Raw API keys cannot be recovered after creation (shown once on creation/signup), requiring key rotation if lost. | Expired/revoked keys (`is_active=False` or `expires_at < now`) rejected with `401`. |

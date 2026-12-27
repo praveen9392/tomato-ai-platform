@@ -1,7 +1,17 @@
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -15,7 +25,7 @@ class MockOrder(Base):
 
     order_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     team_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("teams.id"), nullable=False, index=True
+        UUID(as_uuid=True), ForeignKey("teams.id"), primary_key=True, index=True
     )
     customer_name: Mapped[str] = mapped_column(String(128), nullable=False)
     item_name: Mapped[str] = mapped_column(String(128), nullable=False)
@@ -29,11 +39,16 @@ class RefundRequest(Base):
     """Refund request created by the refund-resolution reference agent."""
 
     __tablename__ = "refund_requests"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["order_id", "team_id"],
+            ["mock_orders.order_id", "mock_orders.team_id"],
+        ),
+        UniqueConstraint("order_id", "team_id", name="uq_refund_request_order_team"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    order_id: Mapped[str] = mapped_column(
-        String(64), ForeignKey("mock_orders.order_id"), nullable=False, index=True
-    )
+    order_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     team_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("teams.id"), nullable=False, index=True
     )

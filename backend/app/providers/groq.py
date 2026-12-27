@@ -23,9 +23,9 @@ class GroqProvider:
     """Adapter for Groq OpenAI-compatible Chat Completions API."""
 
     name = "groq"
-    default_model = "llama-3.1-8b-instant"
+    default_model = "openai/gpt-oss-120b"
     supported_models: tuple[str, ...] = (
-        "llama-3.1-8b-instant",
+        "openai/gpt-oss-120b",
         "llama-3.3-70b-versatile",
     )
     base_url = "https://api.groq.com/openai/v1/chat/completions"
@@ -133,7 +133,12 @@ class GroqProvider:
             ) from exc
         except httpx.HTTPError as exc:
             raise ProviderError("Groq connection error", status_code=502) from exc
-        return self._parse_response(data, model)
+        except ValueError as exc:
+            raise ProviderError("Groq returned malformed response", status_code=502) from exc
+        try:
+            return self._parse_response(data, model)
+        except (ValueError, KeyError, AttributeError, TypeError, IndexError) as exc:
+            raise ProviderError("Groq returned malformed response", status_code=502) from exc
 
     async def stream_chat_completion(
         self,

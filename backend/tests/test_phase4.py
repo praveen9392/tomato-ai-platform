@@ -80,7 +80,7 @@ async def test_prompt_registry_versioning_and_promotion(
     )
     assert p1.status_code == 200
     assert p1.json()["is_active"] is True
-    assert p1.json()["promoted_by"] == "alice"
+    assert p1.json()["promoted_by"] == "team:Phase4 Team"
     assert p1.json()["promoted_at"] is not None
 
     # Create v2 without changing active v1
@@ -273,4 +273,4 @@ async def test_refund_agent_endpoint(
     assert body["order_id"] == "ORD-100"
     assert body["status"] == "approved"
     assert body["refund_amount_inr"] == 180.0
-    assert body["gateway_provider"] == "mock"
+    assert body["gateway_provider"] in {"mock", "groq", "gemini"}

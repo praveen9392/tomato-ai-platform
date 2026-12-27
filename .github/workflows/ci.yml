@@ -30,8 +30,10 @@ jobs:
 
     env:
       DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/tomato_db
+      JWT_SECRET: ci-only-jwt-secret-0123456789abcdef0123456789abcdef0123456789
       LLM_MODE: mock
       ALLOW_REAL_PROVIDER_CALLS: "false"
+      REAL_PROVIDER_CALL_LIMIT: "3"
       EVAL_ENDPOINTS_ENABLED: "true"
 
     steps:
@@ -51,5 +53,11 @@ jobs:
       - name: Run Ruff
         run: ruff check app tests
 
-      - name: Run Pytest (mock mode)
-        run: pytest -v -k "not test_real_team_repository_and_alembic_postgres"
+      - name: Run Pytest (mock mode, fail on skip)
+        run: |
+          set -o pipefail
+          pytest -v -rs -k "not test_real_team_repository_and_alembic_postgres" | tee pytest.log
+          if grep -q "SKIPPED" pytest.log; then
+            echo "Skipped tests are not allowed"
+            exit 1
+          fi
