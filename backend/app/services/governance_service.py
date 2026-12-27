@@ -62,7 +62,9 @@ async def check_team_budgets(
 ) -> None:
     """Verify that the team has not exceeded its token or INR spend budget."""
     if db is None:
-        logger.warning("budget check skipped: no db session (team_id=%s)", getattr(team, "id", None))
+        logger.warning(
+            "budget check skipped: no db session (team_id=%s)", getattr(team, "id", None)
+        )
         return
     if not isinstance(getattr(team, "id", None), uuid.UUID):
         logger.warning("budget check skipped: non-UUID team id (%r)", getattr(team, "id", None))

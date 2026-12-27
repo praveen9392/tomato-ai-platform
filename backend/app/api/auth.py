@@ -75,7 +75,9 @@ async def signup(payload: SignupRequest, db: AsyncSession = Depends(get_db)) -> 
     token = create_access_token(str(user.id), user.email, str(user.team_id))
     return AuthResponse(
         access_token=token,
-        user=UserProfile(id=user.id, email=user.email, full_name=user.full_name, team_id=user.team_id),
+        user=UserProfile(
+            id=user.id, email=user.email, full_name=user.full_name, team_id=user.team_id
+        ),
         api_key=raw_key,
     )
 
@@ -91,7 +93,9 @@ async def login(payload: LoginRequest, db: AsyncSession = Depends(get_db)) -> Au
     token = create_access_token(str(user.id), user.email, str(user.team_id))
     return AuthResponse(
         access_token=token,
-        user=UserProfile(id=user.id, email=user.email, full_name=user.full_name, team_id=user.team_id),
+        user=UserProfile(
+            id=user.id, email=user.email, full_name=user.full_name, team_id=user.team_id
+        ),
     )
 
 

@@ -41,7 +41,9 @@ class GeminiProvider:
             self._api_key = settings.GEMINI_API_KEY.get_secret_value()
         else:
             self._api_key = None
-        self._timeout = timeout if timeout is not None else max(float(settings.REQUEST_TIMEOUT_SECONDS), 60.0)
+        self._timeout = (
+            timeout if timeout is not None else max(float(settings.REQUEST_TIMEOUT_SECONDS), 60.0)
+        )
 
     def _ensure_api_key(self) -> str:
         if settings.LLM_MODE != "real" or not settings.ALLOW_REAL_PROVIDER_CALLS:

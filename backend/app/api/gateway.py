@@ -10,8 +10,8 @@ from app.models.team import Team
 from app.schemas.chat import ChatCompletionRequest, ChatCompletionResponse
 from app.services import observability_service
 from app.services.authentication import get_current_team
-from app.services.governance_service import estimate_cost_inr
 from app.services.gateway_service import GatewayService
+from app.services.governance_service import estimate_cost_inr
 
 router = APIRouter(prefix="/v1", tags=["gateway"])
 
