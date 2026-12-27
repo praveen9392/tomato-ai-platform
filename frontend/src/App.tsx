@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 type Tab = "gateway" | "observability" | "prompts" | "evals" | "refund";
 
@@ -11,6 +11,7 @@ interface Metrics {
   real_calls_used: number;
   real_calls_remaining: number;
   spend_by_team: Record<string, number>;
+  token_usage_by_team: Record<string, number>;
   provider_distribution: Record<string, number>;
 }
 
@@ -27,16 +28,15 @@ interface TraceItem {
 
 export default function App() {
   const [tab, setTab] = useState<Tab>("gateway");
-  const [apiKey, setApiKey] = useState(
-    () => localStorage.getItem("tomato_api_key") || "tomato-dev-key"
-  );
+  const [apiKey, setApiKey] = useState(() => localStorage.getItem("tomato_api_key") || "");
   const [health, setHealth] = useState<"checking" | "ready" | "error">("checking");
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   // Gateway state
   const [model, setModel] = useState("auto");
   const [prompt, setPrompt] = useState("Explain circuit breakers in 2 sentences.");
   const [chatOutput, setChatOutput] = useState("");
-  const [chatLoading, setChatLoading] = useState(false);
 
   // Observability state
   const [metrics, setMetrics] = useState<Metrics | null>(null);
@@ -45,127 +45,212 @@ export default function App() {
   // Prompts state
   const [promptName, setPromptName] = useState("refund-summary");
   const [promptContent, setPromptContent] = useState("Summarize refund for {{input}}");
-  const [promptsList, setPromptsList] = useState<Array<{ name: string; active_version: number | null }>>([]);
+  const [promptsList, setPromptsList] = useState<
+    Array<{ name: string; active_version: number | null }>
+  >([]);
 
   // Evals state
-  const [evalResult, setEvalResult] = useState<string>("");
+  const [versionA, setVersionA] = useState(1);
+  const [versionB, setVersionB] = useState(2);
+  const [evalResult, setEvalResult] = useState("");
 
   // Refund agent state
   const [orderId, setOrderId] = useState("ORD-100");
   const [refundReason, setRefundReason] = useState("spoiled");
-  const [refundResult, setRefundResult] = useState<string>("");
+  const [refundResult, setRefundResult] = useState("");
 
   useEffect(() => {
     localStorage.setItem("tomato_api_key", apiKey);
   }, [apiKey]);
 
-  useEffect(() => {
+  const checkHealth = useCallback(() => {
     fetch("/health/ready")
       .then((r) => setHealth(r.ok ? "ready" : "error"))
       .catch(() => setHealth("error"));
   }, []);
 
-  const authHeaders = {
-    "Content-Type": "application/json",
-    Authorization: `Bearer ${apiKey}`,
-  };
+  useEffect(() => {
+    checkHealth();
+    const id = setInterval(checkHealth, 15000);
+    return () => clearInterval(id);
+  }, [checkHealth]);
+
+  async function apiFetch<T>(url: string, init: RequestInit = {}): Promise<T> {
+    setErrorBanner(null);
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      ...(init.headers as Record<string, string> | undefined),
+    };
+    if (apiKey.trim()) {
+      headers.Authorization = `Bearer ${apiKey.trim()}`;
+    }
+    const res = await fetch(url, { ...init, headers });
+    if (res.status === 401) {
+      setApiKey("");
+      throw new Error("401 Unauthorized: API key missing or invalid. Click 'Create Demo Team' or paste a valid key.");
+    }
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      const msg = body.detail || body.error || `HTTP ${res.status}`;
+      throw new Error(typeof msg === "string" ? msg : JSON.stringify(msg));
+    }
+    return (await res.json()) as T;
+  }
+
+  async function createDemoTeam() {
+    setBusy(true);
+    try {
+      const data = await apiFetch<{ api_key: string }>("/v1/eval/teams", {
+        method: "POST",
+        body: JSON.stringify({
+          name: `demo-team-${Date.now()}`,
+          rpm_limit: 60,
+          budget_inr: 500,
+          token_budget: 100000,
+        }),
+      });
+      setApiKey(data.api_key);
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function runChat() {
-    setChatLoading(true);
+    setBusy(true);
     setChatOutput("");
     try {
-      const res = await fetch("/v1/chat/completions", {
+      const data = await apiFetch<unknown>("/v1/chat/completions", {
         method: "POST",
-        headers: authHeaders,
         body: JSON.stringify({
           model,
           messages: [{ role: "user", content: prompt }],
         }),
       });
-      const data = await res.json();
       setChatOutput(JSON.stringify(data, null, 2));
     } catch (err) {
-      setChatOutput(String(err));
+      setErrorBanner(err instanceof Error ? err.message : String(err));
     } finally {
-      setChatLoading(false);
+      setBusy(false);
     }
   }
 
   async function loadObservability() {
-    const [mRes, tRes] = await Promise.all([
-      fetch("/v1/observability/metrics", { headers: authHeaders }),
-      fetch("/v1/observability/traces?limit=15", { headers: authHeaders }),
-    ]);
-    if (mRes.ok) setMetrics(await mRes.json());
-    if (tRes.ok) setTraces(await tRes.json());
+    setBusy(true);
+    try {
+      const [m, t] = await Promise.all([
+        apiFetch<Metrics>("/v1/observability/metrics"),
+        apiFetch<TraceItem[]>("/v1/observability/traces?limit=15"),
+      ]);
+      setMetrics(m);
+      setTraces(t);
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function createPrompt() {
-    await fetch("/v1/prompts", {
-      method: "POST",
-      headers: authHeaders,
-      body: JSON.stringify({
-        name: promptName,
-        content: promptContent,
-        variables: ["input"],
-        created_by: "console-user",
-      }),
-    });
-    const res = await fetch("/v1/prompts", { headers: authHeaders });
-    if (res.ok) setPromptsList(await res.json());
+    setBusy(true);
+    try {
+      await apiFetch("/v1/prompts", {
+        method: "POST",
+        body: JSON.stringify({
+          name: promptName,
+          content: promptContent,
+          variables: ["input"],
+          created_by: "console-user",
+        }),
+      });
+      const list = await apiFetch<Array<{ name: string; active_version: number | null }>>("/v1/prompts");
+      setPromptsList(list);
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function promoteLatest(name: string) {
-    const vRes = await fetch(`/v1/prompts/${name}/versions`, { headers: authHeaders });
-    if (!vRes.ok) return;
-    const versions = await vRes.json();
-    const latest = versions[versions.length - 1];
-    if (!latest) return;
-    await fetch(`/v1/prompts/${name}/versions/${latest.version}/promote`, {
-      method: "POST",
-      headers: authHeaders,
-      body: JSON.stringify({ promoted_by: "console-user" }),
-    });
-    const res = await fetch("/v1/prompts", { headers: authHeaders });
-    if (res.ok) setPromptsList(await res.json());
+    setBusy(true);
+    try {
+      const versions = await apiFetch<Array<{ version: number }>>(`/v1/prompts/${name}/versions`);
+      const latest = versions[versions.length - 1];
+      if (!latest) return;
+      await apiFetch(`/v1/prompts/${name}/versions/${latest.version}/promote`, {
+        method: "POST",
+        body: JSON.stringify({ promoted_by: "console-user" }),
+      });
+      const list = await apiFetch<Array<{ name: string; active_version: number | null }>>("/v1/prompts");
+      setPromptsList(list);
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function runQuickEval() {
-    const dsRes = await fetch("/v1/evals/datasets", {
-      method: "POST",
-      headers: authHeaders,
-      body: JSON.stringify({
-        name: `ds-${Date.now()}`,
-        items: [{ input: "hello", expected: "mock" }],
-      }),
-    });
-    if (!dsRes.ok) {
-      setEvalResult(await dsRes.text());
-      return;
+    setBusy(true);
+    try {
+      const ds = await apiFetch<{ id: number }>("/v1/evals/datasets", {
+        method: "POST",
+        body: JSON.stringify({
+          name: `ds-${Date.now()}`,
+          items: [
+            { input: "hello", expected: "mock" },
+            { input: "refund", expected: "refund" },
+          ],
+        }),
+      });
+      const run = await apiFetch<unknown>("/v1/evals/runs", {
+        method: "POST",
+        body: JSON.stringify({
+          dataset_id: ds.id,
+          prompt_name: promptName,
+          version_a: versionA,
+          version_b: versionB,
+          model_a: "mock-fast",
+          model_b: "mock-strong",
+        }),
+      });
+      setEvalResult(JSON.stringify(run, null, 2));
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
     }
-    const ds = await dsRes.json();
-    const runRes = await fetch("/v1/evals/runs", {
-      method: "POST",
-      headers: authHeaders,
-      body: JSON.stringify({
-        dataset_id: ds.id,
-        prompt_name: promptName,
-        version_a: 1,
-        version_b: 1,
-        model_a: "mock-fast",
-        model_b: "mock-strong",
-      }),
-    });
-    setEvalResult(JSON.stringify(await runRes.json(), null, 2));
+  }
+
+  async function seedDemoOrders() {
+    setBusy(true);
+    try {
+      const res = await apiFetch<{ seeded_orders: string[] }>("/v1/agents/refund/orders/seed", {
+        method: "POST",
+      });
+      setRefundResult(JSON.stringify(res, null, 2));
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function resolveRefund() {
-    const res = await fetch("/v1/agents/refund/resolve", {
-      method: "POST",
-      headers: authHeaders,
-      body: JSON.stringify({ order_id: orderId, reason: refundReason }),
-    });
-    setRefundResult(JSON.stringify(await res.json(), null, 2));
+    setBusy(true);
+    try {
+      const res = await apiFetch<unknown>("/v1/agents/refund/resolve", {
+        method: "POST",
+        body: JSON.stringify({ order_id: orderId, reason: refundReason }),
+      });
+      setRefundResult(JSON.stringify(res, null, 2));
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -201,12 +286,20 @@ export default function App() {
       <main className="main">
         <header className="topbar">
           <div className="row">
-            <span className={`badge ${health === "ready" ? "green" : health === "checking" ? "amber" : "red"}`}>
+            <span
+              className={`badge ${health === "ready" ? "green" : health === "checking" ? "amber" : "red"}`}
+              onClick={checkHealth}
+              style={{ cursor: "pointer" }}
+              title="Click to re-check backend health"
+            >
               {health === "ready" ? "Backend Ready" : health === "checking" ? "Checking..." : "Backend Offline"}
             </span>
             <span className="badge amber">Mock Mode Default</span>
           </div>
           <div className="topbar-right">
+            <button className="btn secondary" onClick={createDemoTeam} disabled={busy}>
+              Create Demo Team
+            </button>
             <label htmlFor="api-key" className="kpi-label" style={{ margin: 0 }}>
               API Key
             </label>
@@ -215,27 +308,38 @@ export default function App() {
               type="password"
               value={apiKey}
               onChange={(e) => setApiKey(e.target.value)}
-              placeholder="Bearer API Key"
+              placeholder="Paste Bearer API Key"
               style={{ width: 220 }}
             />
           </div>
         </header>
 
         <section className="content">
+          {errorBanner && (
+            <div className="card" style={{ borderColor: "var(--accent)", background: "var(--accent-soft)" }}>
+              <div className="row" style={{ justifyContent: "space-between" }}>
+                <span>{errorBanner}</span>
+                <button className="btn secondary" onClick={() => setErrorBanner(null)}>
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          )}
+
           {tab === "gateway" && (
             <div className="card">
               <h2>OpenAI-Compatible Gateway Playground</h2>
               <div className="row" style={{ marginBottom: 12 }}>
-                <select value={model} onChange={(e) => setModel(e.target.value)}>
+                <select aria-label="Model selection" value={model} onChange={(e) => setModel(e.target.value)}>
                   <option value="auto">auto (Team Policy)</option>
                   <option value="mock-fast">mock-fast</option>
                   <option value="mock-strong">mock-strong</option>
                 </select>
-                <button className="btn" onClick={runChat} disabled={chatLoading}>
-                  {chatLoading ? "Running..." : "Send Completion"}
+                <button className="btn" onClick={runChat} disabled={busy}>
+                  {busy ? "Running..." : "Send Completion"}
                 </button>
               </div>
-              <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} />
+              <textarea aria-label="Chat prompt" value={prompt} onChange={(e) => setPrompt(e.target.value)} />
               {chatOutput && <pre style={{ marginTop: 14 }}>{chatOutput}</pre>}
             </div>
           )}
@@ -244,35 +348,51 @@ export default function App() {
             <>
               <div className="row" style={{ justifyContent: "space-between" }}>
                 <h2>Observability Dashboard</h2>
-                <button className="btn secondary" onClick={loadObservability}>
+                <button className="btn secondary" onClick={loadObservability} disabled={busy}>
                   Refresh Metrics
                 </button>
               </div>
               {metrics && (
-                <div className="grid-4">
-                  <div className="card">
-                    <div className="kpi-label">Total Requests</div>
-                    <div className="kpi-val">{metrics.total_requests}</div>
-                  </div>
-                  <div className="card">
-                    <div className="kpi-label">p50 / p95 Latency (ms)</div>
-                    <div className="kpi-val">
-                      {metrics.p50_latency_ms} / {metrics.p95_latency_ms}
+                <>
+                  <div className="grid-4">
+                    <div className="card">
+                      <div className="kpi-label">Total Requests</div>
+                      <div className="kpi-val">{metrics.total_requests}</div>
+                    </div>
+                    <div className="card">
+                      <div className="kpi-label">p50 / p95 Latency (ms)</div>
+                      <div className="kpi-val">
+                        {metrics.p50_latency_ms} / {metrics.p95_latency_ms}
+                      </div>
+                    </div>
+                    <div className="card">
+                      <div className="kpi-label">Error / Cache Hit Rate</div>
+                      <div className="kpi-val">
+                        {(metrics.error_rate * 100).toFixed(1)}% / {(metrics.cache_hit_rate * 100).toFixed(1)}%
+                      </div>
+                    </div>
+                    <div className="card">
+                      <div className="kpi-label">Real-Call Quota (Used / Rem)</div>
+                      <div className="kpi-val">
+                        {metrics.real_calls_used} / {metrics.real_calls_remaining}
+                      </div>
                     </div>
                   </div>
-                  <div className="card">
-                    <div className="kpi-label">Error / Cache Hit Rate</div>
-                    <div className="kpi-val">
-                      {(metrics.error_rate * 100).toFixed(1)}% / {(metrics.cache_hit_rate * 100).toFixed(1)}%
+                  <div className="grid-4">
+                    <div className="card">
+                      <div className="kpi-label">Spend by Team (INR)</div>
+                      <pre>{JSON.stringify(metrics.spend_by_team, null, 2)}</pre>
+                    </div>
+                    <div className="card">
+                      <div className="kpi-label">Tokens by Team</div>
+                      <pre>{JSON.stringify(metrics.token_usage_by_team, null, 2)}</pre>
+                    </div>
+                    <div className="card">
+                      <div className="kpi-label">Provider Distribution</div>
+                      <pre>{JSON.stringify(metrics.provider_distribution, null, 2)}</pre>
                     </div>
                   </div>
-                  <div className="card">
-                    <div className="kpi-label">Real-Call Quota (Used / Rem)</div>
-                    <div className="kpi-val">
-                      {metrics.real_calls_used} / {metrics.real_calls_remaining}
-                    </div>
-                  </div>
-                </div>
+                </>
               )}
               <div className="card">
                 <h2>Recent Redacted Traces</h2>
@@ -310,19 +430,28 @@ export default function App() {
             <div className="card">
               <h2>Prompt Registry</h2>
               <div className="row" style={{ marginBottom: 12 }}>
-                <input value={promptName} onChange={(e) => setPromptName(e.target.value)} placeholder="Prompt name" />
-                <button className="btn" onClick={createPrompt}>
+                <input
+                  aria-label="Prompt name"
+                  value={promptName}
+                  onChange={(e) => setPromptName(e.target.value)}
+                  placeholder="Prompt name"
+                />
+                <button className="btn" onClick={createPrompt} disabled={busy}>
                   Create Version
                 </button>
               </div>
-              <textarea value={promptContent} onChange={(e) => setPromptContent(e.target.value)} />
+              <textarea
+                aria-label="Prompt template content"
+                value={promptContent}
+                onChange={(e) => setPromptContent(e.target.value)}
+              />
               <div style={{ marginTop: 16 }}>
                 {promptsList.map((p) => (
                   <div key={p.name} className="row" style={{ justifyContent: "space-between", padding: "8px 0" }}>
                     <span>
                       <strong>{p.name}</strong> — Active v{p.active_version ?? "none"}
                     </span>
-                    <button className="btn secondary" onClick={() => promoteLatest(p.name)}>
+                    <button className="btn secondary" onClick={() => promoteLatest(p.name)} disabled={busy}>
                       Promote Latest
                     </button>
                   </div>
@@ -335,9 +464,27 @@ export default function App() {
             <div className="card">
               <h2>Evaluation Runner (Mock-Only)</h2>
               <p className="kpi-label">Compares prompt versions without consuming real-provider quota.</p>
-              <button className="btn" onClick={runQuickEval} style={{ marginTop: 10 }}>
-                Run Smoke Evaluation
-              </button>
+              <div className="row" style={{ marginTop: 10 }}>
+                <input
+                  aria-label="Version A"
+                  type="number"
+                  min={1}
+                  value={versionA}
+                  onChange={(e) => setVersionA(Number(e.target.value))}
+                  style={{ width: 90 }}
+                />
+                <input
+                  aria-label="Version B"
+                  type="number"
+                  min={1}
+                  value={versionB}
+                  onChange={(e) => setVersionB(Number(e.target.value))}
+                  style={{ width: 90 }}
+                />
+                <button className="btn" onClick={runQuickEval} disabled={busy}>
+                  Run Comparison
+                </button>
+              </div>
               {evalResult && <pre style={{ marginTop: 14 }}>{evalResult}</pre>}
             </div>
           )}
@@ -346,9 +493,22 @@ export default function App() {
             <div className="card">
               <h2>Refund-Resolution Reference Agent</h2>
               <div className="row" style={{ marginBottom: 12 }}>
-                <input value={orderId} onChange={(e) => setOrderId(e.target.value)} placeholder="Order ID" />
-                <input value={refundReason} onChange={(e) => setRefundReason(e.target.value)} placeholder="Reason" />
-                <button className="btn" onClick={resolveRefund}>
+                <button className="btn secondary" onClick={seedDemoOrders} disabled={busy}>
+                  Seed Demo Orders
+                </button>
+                <input
+                  aria-label="Order ID"
+                  value={orderId}
+                  onChange={(e) => setOrderId(e.target.value)}
+                  placeholder="Order ID"
+                />
+                <input
+                  aria-label="Refund reason"
+                  value={refundReason}
+                  onChange={(e) => setRefundReason(e.target.value)}
+                  placeholder="Reason"
+                />
+                <button className="btn" onClick={resolveRefund} disabled={busy}>
                   Resolve Refund
                 </button>
               </div>

@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.gateway import get_gateway_service
 from app.db.session import get_db
+from app.models.refund import MockOrder
 from app.models.team import Team
 from app.services import refund_agent_service, refund_tools
 from app.services.authentication import get_current_team
@@ -60,6 +61,44 @@ async def resolve_refund(
         request_id=req_id,
     )
     return RefundResolveResponse(**result)
+
+
+@router.post("/orders/seed", status_code=status.HTTP_201_CREATED)
+async def seed_demo_orders(
+    team: Team = Depends(get_current_team),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, list[str]]:
+    """Seed representative mock orders for the authenticated team."""
+    demo_orders = [
+        MockOrder(
+            order_id="ORD-100",
+            team_id=team.id,
+            customer_name="Asha",
+            item_name="Organic Tomatoes",
+            amount_inr=180.0,
+            status="delivered",
+            days_since_delivery=1,
+            is_perishable=True,
+        ),
+        MockOrder(
+            order_id="ORD-101",
+            team_id=team.id,
+            customer_name="Ravi",
+            item_name="Ceramic Bowl",
+            amount_inr=450.0,
+            status="delivered",
+            days_since_delivery=20,
+            is_perishable=False,
+        ),
+    ]
+    seeded: list[str] = []
+    for order in demo_orders:
+        existing = await db.get(MockOrder, order.order_id)
+        if existing is None:
+            db.add(order)
+            seeded.append(order.order_id)
+    await db.commit()
+    return {"seeded_orders": seeded}
 
 
 @router.get("/orders/{order_id}", response_model=MockOrderResponse)
