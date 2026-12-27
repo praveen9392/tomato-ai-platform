@@ -376,7 +376,7 @@ export default function App() {
     ? Math.min(100, (metrics.real_calls_used / Math.max(1, metrics.real_calls_used + metrics.real_calls_remaining)) * 100)
     : 0;
 
-  if (!jwtToken) {
+  if (false && !jwtToken) {
     return (
       <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
         <div className="card" style={{ maxWidth: 420, width: "100%", padding: 28 }}>
@@ -944,14 +944,23 @@ export default function App() {
                   onClick={async () => {
                     setBusy(true);
                     try {
-                      const res = await apiFetch<{ raw_key: string }>("/v1/auth/keys", jwtToken, {
-                        method: "POST",
-                        body: JSON.stringify({ expires_in_days: expiryDays }),
-                      });
-                      setNewlyCreatedKey(res.raw_key);
-                      setApiKey(res.raw_key);
-                      const list = await apiFetch<APIKeyItem[]>("/v1/auth/keys", jwtToken);
-                      setApiKeys(list);
+                      if (jwtToken) {
+                        const res = await apiFetch<{ raw_key: string }>("/v1/auth/keys", jwtToken, {
+                          method: "POST",
+                          body: JSON.stringify({ expires_in_days: expiryDays }),
+                        });
+                        setNewlyCreatedKey(res.raw_key);
+                        setApiKey(res.raw_key);
+                        const list = await apiFetch<APIKeyItem[]>("/v1/auth/keys", jwtToken);
+                        setApiKeys(list);
+                      } else {
+                        const res = await apiFetch<{ api_key: string }>("/api/eval/team", "", {
+                          method: "POST",
+                          body: JSON.stringify({ rpm: 60, budget_inr: 1000 }),
+                        });
+                        setNewlyCreatedKey(res.api_key);
+                        setApiKey(res.api_key);
+                      }
                       pushToast("success", "New API key generated & activated.");
                     } catch (err) {
                       setErrorBanner(err instanceof Error ? err.message : String(err));
