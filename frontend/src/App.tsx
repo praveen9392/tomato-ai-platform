@@ -3,6 +3,7 @@ import { apiFetch, formatRelativeTime } from "./api";
 import { GatewayTopology3D } from "./components/GatewayTopology3D";
 import { Badge, Button, CodeBlock, EmptyState, Modal, SkeletonRows, ToastStack } from "./components/UI";
 import {
+  APIKeyItem,
   ChatResponse,
   EvalDataset,
   EvalRun,
@@ -17,7 +18,9 @@ import {
 } from "./types";
 
 const NAV_ITEMS: Array<{ id: Tab; label: string; short: string }> = [
-  { id: "gateway", label: "Gateway Playground", short: "GW" },
+  { id: "home", label: "Home", short: "HM" },
+  { id: "gateway", label: "Playground", short: "PG" },
+  { id: "keys", label: "API Keys", short: "KY" },
   { id: "observability", label: "Observability", short: "OB" },
   { id: "prompts", label: "Prompt Registry", short: "PR" },
   { id: "evals", label: "Evaluation Runner", short: "EV" },
@@ -25,7 +28,16 @@ const NAV_ITEMS: Array<{ id: Tab; label: string; short: string }> = [
 ];
 
 export default function App() {
-  const [tab, setTab] = useState<Tab>("gateway");
+  const [tab, setTab] = useState<Tab>("home");
+  const [theme, setTheme] = useState<"dark" | "light">(
+    () => (localStorage.getItem("tomato_theme") as "dark" | "light") || "dark"
+  );
+  const [jwtToken, setJwtToken] = useState(() => localStorage.getItem("tomato_jwt") || "");
+  const [userEmail, setUserEmail] = useState(() => localStorage.getItem("tomato_user_email") || "");
+  const [authMode, setAuthMode] = useState<"login" | "signup">("signup");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authName, setAuthName] = useState("");
   const [collapsed, setCollapsed] = useState(false);
   const [apiKey, setApiKey] = useState(() => localStorage.getItem("tomato_api_key") || "");
   const [showKey, setShowKey] = useState(false);
@@ -61,14 +73,19 @@ export default function App() {
   const [evalRuns, setEvalRuns] = useState<EvalRun[]>([]);
   const [versionA, setVersionA] = useState(1);
   const [versionB, setVersionB] = useState(2);
-  const [modelA, setModelA] = useState("mock-fast");
-  const [modelB, setModelB] = useState("mock-strong");
+  const [modelA, setModelA] = useState("openai/gpt-oss-120b");
+  const [modelB, setModelB] = useState("gemini-2.5-flash");
 
   // Refund agent state
   const [orderId, setOrderId] = useState("ORD-100");
   const [refundReason, setRefundReason] = useState("spoiled");
   const [orderDetails, setOrderDetails] = useState<MockOrder | null>(null);
   const [refundResult, setRefundResult] = useState<RefundResolveResponse | null>(null);
+
+  // API Keys state
+  const [apiKeys, setApiKeys] = useState<APIKeyItem[]>([]);
+  const [expiryDays, setExpiryDays] = useState(30);
+  const [newlyCreatedKey, setNewlyCreatedKey] = useState<string | null>(null);
 
   const pushToast = useCallback((type: ToastMessage["type"], text: string) => {
     const id = `${Date.now()}-${Math.random()}`;
@@ -79,6 +96,56 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem("tomato_api_key", apiKey);
   }, [apiKey]);
+
+  useEffect(() => {
+    localStorage.setItem("tomato_theme", theme);
+    document.documentElement.setAttribute("data-theme", theme);
+  }, [theme]);
+
+  useEffect(() => {
+    localStorage.setItem("tomato_jwt", jwtToken);
+    localStorage.setItem("tomato_user_email", userEmail);
+  }, [jwtToken, userEmail]);
+
+  async function handleAuthSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setErrorBanner(null);
+    setBusy(true);
+    try {
+      const endpoint = authMode === "signup" ? "/v1/auth/signup" : "/v1/auth/login";
+      const payload =
+        authMode === "signup"
+          ? { email: authEmail, password: authPassword, full_name: authName }
+          : { email: authEmail, password: authPassword };
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.detail || data.error || `HTTP ${res.status}`);
+      }
+      setJwtToken(data.access_token);
+      setUserEmail(data.user.email);
+      if (data.api_key) {
+        setApiKey(data.api_key);
+      }
+      setTab("home");
+      pushToast("success", authMode === "signup" ? "Account created & API key provisioned!" : "Signed in.");
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function handleSignOut() {
+    setJwtToken("");
+    setUserEmail("");
+    setApiKey("");
+    setErrorBanner(null);
+  }
 
   const checkHealth = useCallback(() => {
     fetch("/health/ready")
@@ -99,29 +166,6 @@ export default function App() {
     },
     [apiKey]
   );
-
-  async function createDemoTeam() {
-    setBusy(true);
-    try {
-      const data = await callApi<{ api_key: string }>("/v1/eval/teams", {
-        method: "POST",
-        body: JSON.stringify({
-          name: `demo-team-${Date.now()}`,
-          rpm_limit: 60,
-          budget_inr: 500,
-          token_budget: 100000,
-        }),
-      });
-      setApiKey(data.api_key);
-      pushToast("success", "Demo team created and API key activated.");
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setErrorBanner(msg);
-      pushToast("error", msg);
-    } finally {
-      setBusy(false);
-    }
-  }
 
   async function runChat() {
     if (!prompt.trim()) {
@@ -332,6 +376,84 @@ export default function App() {
     ? Math.min(100, (metrics.real_calls_used / Math.max(1, metrics.real_calls_used + metrics.real_calls_remaining)) * 100)
     : 0;
 
+  if (!jwtToken) {
+    return (
+      <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+        <div className="card" style={{ maxWidth: 420, width: "100%", padding: 28 }}>
+          <div className="row" style={{ justifyContent: "space-between", marginBottom: 18 }}>
+            <div className="row">
+              <span className="brand-dot" />
+              <h1 style={{ fontSize: 18, fontWeight: 700 }}>Tomato AI Platform</h1>
+            </div>
+            <Button
+              variant="secondary"
+              onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+              style={{ padding: "4px 10px", fontSize: 12 }}
+            >
+              {theme === "dark" ? "Light" : "Dark"}
+            </Button>
+          </div>
+          <h2 style={{ marginBottom: 6 }}>{authMode === "signup" ? "Create your account" : "Sign in to Tomato AI"}</h2>
+          <p className="kpi-label" style={{ marginBottom: 18 }}>
+            {authMode === "signup"
+              ? "Sign up to automatically provision your workspace & Bearer API key."
+              : "Enter your credentials to access the LLM Gateway console."}
+          </p>
+          {errorBanner && (
+            <div className="card" style={{ borderColor: "var(--accent)", background: "var(--accent-soft)", marginBottom: 14, padding: 10 }}>
+              <span style={{ fontSize: 13 }}>{errorBanner}</span>
+            </div>
+          )}
+          <form onSubmit={handleAuthSubmit} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            {authMode === "signup" && (
+              <input
+                aria-label="Full Name"
+                required
+                value={authName}
+                onChange={(e) => setAuthName(e.target.value)}
+                placeholder="Full Name (e.g. Praveen Kumar)"
+              />
+            )}
+            <input
+              aria-label="Email"
+              type="email"
+              required
+              value={authEmail}
+              onChange={(e) => setAuthEmail(e.target.value)}
+              placeholder="you@company.com"
+            />
+            <input
+              aria-label="Password"
+              type="password"
+              required
+              minLength={6}
+              value={authPassword}
+              onChange={(e) => setAuthPassword(e.target.value)}
+              placeholder="Password (min 6 chars)"
+            />
+            <Button type="submit" loading={busy} style={{ justifyContent: "center" }}>
+              {authMode === "signup" ? "Create Account & Continue" : "Sign In"}
+            </Button>
+          </form>
+          <div style={{ marginTop: 16, textAlign: "center" }}>
+            <button
+              className="btn secondary"
+              type="button"
+              onClick={() => {
+                setErrorBanner(null);
+                setAuthMode((m) => (m === "signup" ? "login" : "signup"));
+              }}
+              style={{ width: "100%", justifyContent: "center" }}
+            >
+              {authMode === "signup" ? "Already have an account? Sign In" : "Need an account? Sign Up"}
+            </button>
+          </div>
+        </div>
+        <ToastStack toasts={toasts} />
+      </div>
+    );
+  }
+
   return (
     <div className={`layout ${collapsed ? "collapsed" : ""}`}>
       <aside className="sidebar" aria-label="Primary navigation">
@@ -367,34 +489,21 @@ export default function App() {
       </aside>
 
       <main className="main">
-        <header className="topbar">
-          <div className="row">
-            <span
-              onClick={checkHealth}
-              style={{ cursor: "pointer" }}
-              title="Click to re-check backend readiness"
-            >
-              <Badge tone={health === "ready" ? "green" : health === "checking" ? "amber" : "red"}>
-                {health === "ready" ? "Backend Ready" : health === "checking" ? "Checking..." : "Backend Offline"}
-              </Badge>
-            </span>
-            <Badge tone="amber">Mock Mode Default</Badge>
-          </div>
-
+        <header className="topbar" style={{ justifyContent: "flex-end" }}>
           <div className="topbar-right">
-            <Button variant="secondary" onClick={createDemoTeam} loading={busy}>
-              Create Demo Team
+            <Button
+              variant="secondary"
+              onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+              aria-label="Toggle light or dark theme"
+              title={theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
+            >
+              {theme === "dark" ? "☀️" : "🌙"}
             </Button>
-            <input
-              aria-label="Bearer API Key"
-              type={showKey ? "text" : "password"}
-              value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
-              placeholder="Paste Bearer API Key"
-              style={{ width: 200 }}
-            />
-            <Button variant="secondary" onClick={() => setShowKey((s) => !s)} aria-label="Toggle API key visibility">
-              {showKey ? "Hide" : "Show"}
+            <Button variant="secondary" onClick={() => setTab("keys")}>
+              🔑 Generate API Key
+            </Button>
+            <Button variant="secondary" onClick={handleSignOut} title={userEmail}>
+              Sign Out
             </Button>
           </div>
         </header>
@@ -413,14 +522,57 @@ export default function App() {
 
           {!apiKey.trim() && (
             <EmptyState
-              title="Connect your Tomato AI Team"
-              description="No API key is configured. Create a temporary demo team in one click or paste an existing Bearer key above."
+              title="Get Your API Key"
+              description="Generate a scoped Bearer API key with expiration in the API Keys section."
               action={
-                <Button onClick={createDemoTeam} loading={busy}>
-                  Create Demo Team
+                <Button onClick={() => setTab("keys")}>
+                  🔑 Generate API Key
                 </Button>
               }
             />
+          )}
+
+          {tab === "home" && (
+            <>
+              <div className="card" style={{ padding: "28px 24px" }}>
+                <Badge tone="red">Enterprise LLM Gateway</Badge>
+                <h2 style={{ fontSize: 28, marginTop: 12, marginBottom: 10, letterSpacing: "-0.02em" }}>
+                  Route, Govern, and Observe Every LLM Call in One Place
+                </h2>
+                <p style={{ color: "var(--muted)", maxWidth: 720, lineHeight: 1.6, marginBottom: 18 }}>
+                  Tomato AI Platform sits between your client applications and LLM providers (Gemini, Groq) to
+                  enforce tenant budgets, semantic caching, PII redaction, prompt versioning, offline evaluations, and
+                  real-time observability.
+                </p>
+                <div className="row">
+                  <Button onClick={() => setTab("gateway")}>Open Playground</Button>
+                  <Button variant="secondary" onClick={() => setTab("keys")}>
+                    🔑 Generate API Key
+                  </Button>
+                </div>
+              </div>
+
+              <GatewayTopology3D activePulse={busy} />
+
+              <div className="grid-4">
+                <div className="card">
+                  <h2>Policy Routing & Resilience</h2>
+                  <p className="kpi-label">Automatic model selection, circuit breakers, and chaos-tested fallbacks.</p>
+                </div>
+                <div className="card">
+                  <h2>Guardrails & Semantic Cache</h2>
+                  <p className="kpi-label">PII redaction, blocked-topic filtering, and tenant-isolated caching.</p>
+                </div>
+                <div className="card">
+                  <h2>Prompts & Mock Evals</h2>
+                  <p className="kpi-label">Versioned prompt registry with live promotion and zero-quota A/B evals.</p>
+                </div>
+                <div className="card">
+                  <h2>Async Observability</h2>
+                  <p className="kpi-label">Non-blocking trace pipeline, p50/p95 latency, and team spend metrics.</p>
+                </div>
+              </div>
+            </>
           )}
 
           {tab === "gateway" && (
@@ -431,8 +583,8 @@ export default function App() {
               <div className="row" style={{ marginBottom: 12 }}>
                 <select aria-label="Model selection" value={model} onChange={(e) => setModel(e.target.value)}>
                   <option value="auto">auto (Team Policy)</option>
-                  <option value="mock-fast">mock-fast</option>
-                  <option value="mock-strong">mock-strong</option>
+                  <option value="openai/gpt-oss-120b">Groq — openai/gpt-oss-120b</option>
+                  <option value="gemini-2.5-flash">Gemini — gemini-2.5-flash</option>
                 </select>
                 <Button onClick={runChat} loading={busy}>
                   Send Completion
@@ -440,7 +592,17 @@ export default function App() {
               </div>
               <textarea aria-label="Chat prompt" value={prompt} onChange={(e) => setPrompt(e.target.value)} />
 
-              {chatResp && (
+              {busy && (
+                <div className="card" style={{ marginTop: 14, background: "var(--bg)" }}>
+                  <div className="row" style={{ marginBottom: 10 }}>
+                    <span className="spinner" aria-hidden="true" />
+                    <span className="kpi-label" style={{ margin: 0 }}>Generating response from {model}...</span>
+                  </div>
+                  <SkeletonRows rows={3} />
+                </div>
+              )}
+
+              {chatResp && !busy && (
                 <div style={{ marginTop: 16, display: "flex", flexDirection: "column", gap: 12 }}>
                   <div className="row">
                     <Badge tone="blue">Model: {chatResp.model}</Badge>
@@ -528,12 +690,28 @@ export default function App() {
                     </div>
                     <div className="card">
                       <h2>Spend & Tokens by Team</h2>
-                      <CodeBlock
-                        data={{
-                          spend_inr: metrics.spend_by_team,
-                          tokens: metrics.token_usage_by_team,
-                        }}
-                      />
+                      {Object.keys(metrics.spend_by_team).length === 0 ? (
+                        <p className="kpi-label">No spend recorded yet.</p>
+                      ) : (
+                        <table>
+                          <thead>
+                            <tr>
+                              <th>Team</th>
+                              <th>Spend (INR)</th>
+                              <th>Tokens</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {Object.entries(metrics.spend_by_team).map(([teamId, spend]) => (
+                              <tr key={teamId}>
+                                <td title={teamId}>{teamId.slice(0, 8)}…</td>
+                                <td>₹{spend.toFixed(4)}</td>
+                                <td>{metrics.token_usage_by_team[teamId] ?? 0}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      )}
                     </div>
                   </div>
                 </>
@@ -594,13 +772,16 @@ export default function App() {
           {tab === "prompts" && (
             <div className="grid-2">
               <div className="card">
-                <h2>Create Prompt Version</h2>
-                <div className="row" style={{ marginBottom: 10 }}>
+                <h2>Create / Update Prompt</h2>
+                <p className="kpi-label" style={{ marginBottom: 12 }}>
+                  Create a new immutable version without affecting the currently active version.
+                </p>
+                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                   <input
                     aria-label="Prompt name"
                     value={promptName}
                     onChange={(e) => setPromptName(e.target.value)}
-                    placeholder="Prompt name"
+                    placeholder="Prompt name (e.g. refund-summary)"
                   />
                   <input
                     aria-label="Variables (comma-separated)"
@@ -608,50 +789,86 @@ export default function App() {
                     onChange={(e) => setPromptVars(e.target.value)}
                     placeholder="Variables (e.g. input, tone)"
                   />
-                </div>
-                <textarea
-                  aria-label="Prompt template content"
-                  value={promptContent}
-                  onChange={(e) => setPromptContent(e.target.value)}
-                />
-                <div style={{ marginTop: 10 }}>
-                  <Button onClick={createPrompt} loading={busy}>
-                    Create Version
-                  </Button>
+                  <textarea
+                    aria-label="Prompt template content"
+                    value={promptContent}
+                    onChange={(e) => setPromptContent(e.target.value)}
+                    placeholder="Write your prompt template with {{variables}}..."
+                  />
+                  <div>
+                    <Button onClick={createPrompt} loading={busy}>
+                      Save New Version
+                    </Button>
+                  </div>
                 </div>
               </div>
 
               <div className="card">
-                <h2>Templates & Versions</h2>
-                {promptsList.map((p) => (
-                  <div key={p.name} className="row" style={{ justifyContent: "space-between", padding: "8px 0" }}>
-                    <button
-                      className="btn secondary"
-                      onClick={() => {
-                        setSelectedPrompt(p.name);
-                        void loadPrompts();
-                      }}
-                    >
-                      {p.name}
-                    </button>
-                    <Badge tone={p.active_version ? "green" : "amber"}>
-                      {p.active_version ? `Active v${p.active_version}` : "Inactive"}
-                    </Badge>
+                <div className="row" style={{ justifyContent: "space-between", marginBottom: 12 }}>
+                  <h2 style={{ margin: 0 }}>Prompt Templates & Versions</h2>
+                  <Button variant="secondary" onClick={loadPrompts} style={{ padding: "4px 10px", fontSize: 12 }}>
+                    Refresh
+                  </Button>
+                </div>
+                {promptsList.length === 0 ? (
+                  <p className="kpi-label">No prompts yet. Create your first version on the left.</p>
+                ) : (
+                  <div className="row" style={{ marginBottom: 14 }}>
+                    {promptsList.map((p) => (
+                      <Button
+                        key={p.name}
+                        variant={selectedPrompt === p.name ? "primary" : "secondary"}
+                        onClick={() => {
+                          setSelectedPrompt(p.name);
+                          void loadPrompts();
+                        }}
+                        style={{ padding: "6px 12px", fontSize: 12.5 }}
+                      >
+                        {p.name} {p.active_version ? `(v${p.active_version})` : ""}
+                      </Button>
+                    ))}
                   </div>
-                ))}
+                )}
+
                 {versions.length > 0 && (
-                  <div style={{ marginTop: 14 }}>
-                    <div className="kpi-label">Versions for {selectedPrompt}</div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                     {versions.map((v) => (
-                      <div key={v.id} className="row" style={{ justifyContent: "space-between", padding: "6px 0" }}>
-                        <span>
-                          v{v.version} {v.promoted_by ? `(promoted by ${v.promoted_by})` : ""}
-                        </span>
-                        {!v.is_active && (
-                          <Button variant="secondary" onClick={() => setPromoteTarget(v.version)}>
-                            Promote
-                          </Button>
-                        )}
+                      <div
+                        key={v.id}
+                        className="card"
+                        style={{
+                          background: "var(--bg)",
+                          padding: 12,
+                          borderColor: v.is_active ? "var(--green)" : "var(--border)",
+                        }}
+                      >
+                        <div className="row" style={{ justifyContent: "space-between", marginBottom: 6 }}>
+                          <div className="row">
+                            <strong>v{v.version}</strong>
+                            {v.is_active ? (
+                              <Badge tone="green">Active</Badge>
+                            ) : (
+                              <Badge tone="amber">Inactive</Badge>
+                            )}
+                            {v.promoted_by && (
+                              <span className="kpi-label" style={{ margin: 0 }}>
+                                promoted by {v.promoted_by}
+                              </span>
+                            )}
+                          </div>
+                          {!v.is_active && (
+                            <Button
+                              variant="secondary"
+                              onClick={() => setPromoteTarget(v.version)}
+                              style={{ padding: "4px 10px", fontSize: 12 }}
+                            >
+                              Promote
+                            </Button>
+                          )}
+                        </div>
+                        <pre className="code-block" style={{ padding: 8, fontSize: 12 }}>
+                          {v.content}
+                        </pre>
                       </div>
                     ))}
                   </div>
@@ -662,8 +879,8 @@ export default function App() {
 
           {tab === "evals" && (
             <div className="card">
-              <h2>Evaluation Runner (Mock-Only)</h2>
-              <p className="kpi-label">Compares prompt versions without consuming real-provider quota.</p>
+              <h2>Evaluation Runner</h2>
+              <p className="kpi-label">Compare prompt versions and models side-by-side.</p>
               <div className="row" style={{ marginTop: 10, marginBottom: 14 }}>
                 <input
                   aria-label="Version A"
@@ -674,8 +891,8 @@ export default function App() {
                   style={{ width: 80 }}
                 />
                 <select aria-label="Model A" value={modelA} onChange={(e) => setModelA(e.target.value)}>
-                  <option value="mock-fast">mock-fast</option>
-                  <option value="mock-strong">mock-strong</option>
+                  <option value="openai/gpt-oss-120b">Groq — openai/gpt-oss-120b</option>
+                  <option value="gemini-2.5-flash">Gemini — gemini-2.5-flash</option>
                 </select>
                 <span>vs</span>
                 <input
@@ -687,8 +904,8 @@ export default function App() {
                   style={{ width: 80 }}
                 />
                 <select aria-label="Model B" value={modelB} onChange={(e) => setModelB(e.target.value)}>
-                  <option value="mock-strong">mock-strong</option>
-                  <option value="mock-fast">mock-fast</option>
+                  <option value="gemini-2.5-flash">Gemini — gemini-2.5-flash</option>
+                  <option value="openai/gpt-oss-120b">Groq — openai/gpt-oss-120b</option>
                 </select>
                 <Button onClick={runComparisonEval} loading={busy}>
                   Run A/B Comparison
@@ -700,6 +917,103 @@ export default function App() {
                   Datasets: {datasets.length} | Total Runs: {evalRuns.length}
                 </p>
               )}
+            </div>
+          )}
+
+          {tab === "keys" && (
+            <div className="card">
+              <h2>API Keys & Expiry</h2>
+              <p className="kpi-label" style={{ marginBottom: 12 }}>
+                Generate scoped Bearer API keys with automatic expiration and revoke old keys anytime.
+              </p>
+              <div className="row" style={{ marginBottom: 16 }}>
+                <select
+                  aria-label="Key expiration"
+                  value={expiryDays}
+                  onChange={(e) => setExpiryDays(Number(e.target.value))}
+                >
+                  <option value={7}>Expires in 7 days</option>
+                  <option value={30}>Expires in 30 days</option>
+                  <option value={90}>Expires in 90 days</option>
+                </select>
+                <Button
+                  loading={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    try {
+                      const res = await apiFetch<{ raw_key: string }>("/v1/auth/keys", jwtToken, {
+                        method: "POST",
+                        body: JSON.stringify({ expires_in_days: expiryDays }),
+                      });
+                      setNewlyCreatedKey(res.raw_key);
+                      setApiKey(res.raw_key);
+                      const list = await apiFetch<APIKeyItem[]>("/v1/auth/keys", jwtToken);
+                      setApiKeys(list);
+                      pushToast("success", "New API key generated & activated.");
+                    } catch (err) {
+                      setErrorBanner(err instanceof Error ? err.message : String(err));
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  Generate API Key
+                </Button>
+                <Button
+                  variant="secondary"
+                  loading={busy}
+                  onClick={async () => {
+                    const list = await apiFetch<APIKeyItem[]>("/v1/auth/keys", jwtToken).catch(() => []);
+                    setApiKeys(list);
+                  }}
+                >
+                  Refresh Keys
+                </Button>
+              </div>
+              {newlyCreatedKey && (
+                <div style={{ marginBottom: 16 }}>
+                  <div className="kpi-label">New Key (copy now — shown once):</div>
+                  <CodeBlock data={newlyCreatedKey} label="Copy Key" />
+                </div>
+              )}
+              <table>
+                <thead>
+                  <tr>
+                    <th>Prefix</th>
+                    <th>Status</th>
+                    <th>Expires</th>
+                    <th>Created</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {apiKeys.map((k) => (
+                    <tr key={k.id}>
+                      <td>{k.key_prefix}...</td>
+                      <td>
+                        <Badge tone={k.is_active ? "green" : "red"}>{k.is_active ? "Active" : "Revoked"}</Badge>
+                      </td>
+                      <td>{k.expires_at ? formatRelativeTime(k.expires_at) : "Never"}</td>
+                      <td>{formatRelativeTime(k.created_at)}</td>
+                      <td>
+                        {k.is_active && (
+                          <Button
+                            variant="secondary"
+                            onClick={async () => {
+                              await apiFetch(`/v1/auth/keys/${k.id}`, jwtToken, { method: "DELETE" });
+                              const list = await apiFetch<APIKeyItem[]>("/v1/auth/keys", jwtToken);
+                              setApiKeys(list);
+                              pushToast("info", "API key revoked.");
+                            }}
+                          >
+                            Revoke
+                          </Button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           )}
 

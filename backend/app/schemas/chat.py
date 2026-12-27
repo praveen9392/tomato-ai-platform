@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
 
 
 class FunctionCall(BaseModel):
@@ -89,3 +89,52 @@ class ChatCompletionResponse(BaseModel):
     model: str
     choices: list[ChatChoice]
     usage: UsageInfo
+
+    # Internal routing metadata (not serialized in the OpenAI-compatible payload).
+    _provider: str | None = PrivateAttr(default=None)
+    _cache_hit: bool = PrivateAttr(default=False)
+    _fallback_used: bool = PrivateAttr(default=False)
+    _retry_count: int = PrivateAttr(default=0)
+    _cost_inr: float = PrivateAttr(default=0.0)
+
+    @property
+    def provider(self) -> str | None:
+        return self._provider
+
+    @property
+    def cache_hit(self) -> bool:
+        return self._cache_hit
+
+    @property
+    def fallback_used(self) -> bool:
+        return self._fallback_used
+
+    @property
+    def retry_count(self) -> int:
+        return self._retry_count
+
+    @property
+    def cost_inr(self) -> float:
+        return self._cost_inr
+
+    def set_gateway_metadata(
+        self,
+        *,
+        provider: str | None = None,
+        cache_hit: bool | None = None,
+        fallback_used: bool | None = None,
+        retry_count: int | None = None,
+        cost_inr: float | None = None,
+    ) -> "ChatCompletionResponse":
+        """Attach internal routing metadata used for traces and accounting."""
+        if provider is not None:
+            self._provider = provider
+        if cache_hit is not None:
+            self._cache_hit = cache_hit
+        if fallback_used is not None:
+            self._fallback_used = fallback_used
+        if retry_count is not None:
+            self._retry_count = retry_count
+        if cost_inr is not None:
+            self._cost_inr = cost_inr
+        return self

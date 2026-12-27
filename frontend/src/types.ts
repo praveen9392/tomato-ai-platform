@@ -1,4 +1,12 @@
-export type Tab = "gateway" | "observability" | "prompts" | "evals" | "refund";
+export type Tab = "home" | "gateway" | "observability" | "prompts" | "evals" | "refund" | "keys";
+
+export interface APIKeyItem {
+  id: string;
+  key_prefix: string;
+  is_active: boolean;
+  expires_at: string | null;
+  created_at: string;
+}
 
 export interface ToastMessage {
   id: string;

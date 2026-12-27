@@ -2,6 +2,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, Request, status
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.gateway import get_gateway_service
@@ -93,7 +94,14 @@ async def seed_demo_orders(
     ]
     seeded: list[str] = []
     for order in demo_orders:
-        existing = await db.get(MockOrder, order.order_id)
+        existing = (
+            await db.execute(
+                select(MockOrder).where(
+                    MockOrder.team_id == team.id,
+                    MockOrder.order_id == order.order_id,
+                )
+            )
+        ).scalar_one_or_none()
         if existing is None:
             db.add(order)
             seeded.append(order.order_id)

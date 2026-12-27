@@ -1,4 +1,5 @@
 import logging
+import time
 import uuid
 from collections.abc import AsyncIterator
 
@@ -9,14 +10,17 @@ from app.core.exceptions import (
     NoAvailableProviderError,
     PolicyViolationError,
     ProviderError,
+    ValidationError,
 )
 from app.models.real_provider_quota import RealProviderCall
 from app.models.team import Team
 from app.providers.base import LLMProvider
 from app.schemas.chat import ChatCompletionRequest, ChatCompletionResponse
+from app.services import observability_service
 from app.services.governance_service import (
     SlidingWindowRateLimiter,
     check_team_budgets,
+    estimate_cost_inr,
     record_usage,
 )
 from app.services.guardrails_service import (
@@ -46,9 +50,9 @@ class GatewayService:
         self._cache = semantic_cache or SemanticCacheService()
         self._breakers: dict[str, CircuitBreaker] = {}
 
-    def cache_metrics(self) -> dict[str, float | int]:
-        """Return semantic cache hit/miss metrics."""
-        return self._cache.metrics()
+    def cache_metrics(self, team_id: uuid.UUID | None = None) -> dict[str, float | int]:
+        """Return semantic cache hit/miss metrics (optionally scoped to a team)."""
+        return self._cache.metrics(team_id)
 
     def _get_breaker(self, provider_name: str) -> CircuitBreaker:
         if provider_name not in self._breakers:
@@ -72,7 +76,7 @@ class GatewayService:
         if chaos_target is not None:
             known = set(self._routing.list_provider_names())
             if chaos_target not in known:
-                raise PolicyViolationError(f"Unknown chaos provider '{chaos_target}'")
+                raise ValidationError(f"Unknown chaos provider '{chaos_target}'")
         return chaos_target
 
     async def _invoke_provider(
@@ -164,6 +168,7 @@ class GatewayService:
         if chaos_target is None:
             cached = self._cache.lookup(team.id, sanitized_request)
             if cached is not None:
+                cached.set_gateway_metadata(cache_hit=True)
                 return cached
 
         req_id = request_id or uuid.uuid4().hex
@@ -172,7 +177,9 @@ class GatewayService:
             raise NoAvailableProviderError("No providers available for request")
 
         last_error: ProviderError | None = None
-        for provider, model_name in candidates:
+        last_provider: str | None = None
+        failed_attempts = 0
+        for attempt_index, (provider, model_name) in enumerate(candidates):
             try:
                 response = await self._invoke_provider(
                     provider,
@@ -196,18 +203,31 @@ class GatewayService:
                     completion_tokens=response.usage.completion_tokens,
                     total_tokens=response.usage.total_tokens,
                 )
+                response.set_gateway_metadata(
+                    provider=provider.name,
+                    cache_hit=False,
+                    fallback_used=attempt_index > 0,
+                    retry_count=failed_attempts,
+                    cost_inr=estimate_cost_inr(provider.name, response.usage.total_tokens),
+                )
                 if chaos_target is None:
                     self._cache.store(team.id, sanitized_request, response)
                 return response
             except ProviderError as exc:
                 last_error = exc
+                last_provider = provider.name
+                failed_attempts += 1
                 logger.warning("Provider %s failed: %s", provider.name, exc.message, exc_info=exc)
                 if settings.LLM_MODE == "real":
+                    exc.provider = provider.name  # type: ignore[attr-defined]
                     raise
 
-        raise NoAvailableProviderError(
+        error = NoAvailableProviderError(
             f"All providers failed: {last_error.message if last_error else 'unknown error'}"
         )
+        if last_provider is not None:
+            error.provider = last_provider  # type: ignore[attr-defined]
+        raise error
 
     async def prepare_stream(
         self,
@@ -264,6 +284,14 @@ class GatewayService:
         """Stream SSE chunks from the pre-selected provider without mid-stream switching."""
         breaker = self._get_breaker(provider.name)
         chunk_count = 0
+        started_at = time.perf_counter()
+        fallback_used = False
+        if team is not None:
+            try:
+                top = self._routing.select_candidates(request.model, team.routing_policy)
+                fallback_used = bool(top) and top[0][0].name != provider.name
+            except PolicyViolationError:
+                fallback_used = False
         try:
             async for chunk in provider.stream_chat_completion(request, model_override=model_name):
                 chunk_count += 1
@@ -287,13 +315,49 @@ class GatewayService:
                     completion_tokens=completion_tokens,
                     total_tokens=prompt_tokens + completion_tokens,
                 )
+                observability_service.emit_trace(
+                    request_id=request_id or uuid.uuid4().hex,
+                    team_id=team.id,
+                    route="/v1/chat/completions",
+                    provider=provider.name,
+                    model=model_name,
+                    input_tokens=prompt_tokens,
+                    output_tokens=completion_tokens,
+                    estimated_cost_inr=estimate_cost_inr(
+                        provider.name, prompt_tokens + completion_tokens
+                    ),
+                    latency_ms=round((time.perf_counter() - started_at) * 1000, 3),
+                    cache_hit=False,
+                    fallback_used=fallback_used,
+                    retry_count=1 if fallback_used else 0,
+                    status="success",
+                    prompt_preview=request.messages[-1].content if request.messages else None,
+                )
         except ProviderError as exc:
             breaker.record_failure()
             if call_record is not None and db is not None:
                 await complete_attempt(
                     db,
-                    call_record,  # type: ignore[arg-type]
+                    call_record,
                     outcome="http_error",
                     http_status=exc.status_code,
+                )
+            if team is not None:
+                observability_service.emit_trace(
+                    request_id=request_id or uuid.uuid4().hex,
+                    team_id=team.id,
+                    route="/v1/chat/completions",
+                    provider=provider.name,
+                    model=model_name,
+                    input_tokens=0,
+                    output_tokens=0,
+                    estimated_cost_inr=0.0,
+                    latency_ms=round((time.perf_counter() - started_at) * 1000, 3),
+                    cache_hit=False,
+                    fallback_used=fallback_used,
+                    retry_count=1 if fallback_used else 0,
+                    status="error",
+                    error_category=exc.code,
+                    prompt_preview=request.messages[-1].content if request.messages else None,
                 )
             raise

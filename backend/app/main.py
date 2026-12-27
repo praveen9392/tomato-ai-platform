@@ -9,6 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.api.auth import router as auth_router
 from app.api.eval_runner import router as eval_runner_router
 from app.api.evaluation import router as evaluation_router
 from app.api.gateway import router as gateway_router
@@ -142,6 +143,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
 
 
 app.include_router(health_router)
+app.include_router(auth_router)
 app.include_router(gateway_router)
 app.include_router(evaluation_router)
 app.include_router(prompts_router)

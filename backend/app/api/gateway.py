@@ -10,6 +10,7 @@ from app.models.team import Team
 from app.schemas.chat import ChatCompletionRequest, ChatCompletionResponse
 from app.services import observability_service
 from app.services.authentication import get_current_team
+from app.services.governance_service import estimate_cost_inr
 from app.services.gateway_service import GatewayService
 
 router = APIRouter(prefix="/v1", tags=["gateway"])
@@ -75,7 +76,7 @@ async def create_chat_completion(
             request_id=req_id or "err",
             team_id=team.id,
             route="/v1/chat/completions",
-            provider="gateway",
+            provider=getattr(exc, "provider", "gateway"),
             model=payload.model,
             input_tokens=0,
             output_tokens=0,
@@ -88,19 +89,29 @@ async def create_chat_completion(
         raise
 
     elapsed_ms = round((time.perf_counter() - start) * 1000, 3)
+    inferred_provider = (
+        "groq"
+        if any(k in resp.model.lower() for k in ("gpt-oss", "llama", "mixtral"))
+        else "gemini"
+        if "gemini" in resp.model.lower()
+        else "mock"
+    )
+    cost_inr = getattr(resp, "cost_inr", 0.0)
+    if not cost_inr and resp.usage.total_tokens > 0:
+        cost_inr = estimate_cost_inr(inferred_provider, resp.usage.total_tokens)
     observability_service.emit_trace(
         request_id=req_id or resp.id,
         team_id=team.id,
         route="/v1/chat/completions",
-        provider=getattr(resp, "provider", "mock"),
+        provider=getattr(resp, "provider", inferred_provider),
         model=resp.model,
         input_tokens=resp.usage.prompt_tokens,
         output_tokens=resp.usage.completion_tokens,
-        estimated_cost_inr=getattr(resp, "cost_inr", 0.0),
+        estimated_cost_inr=cost_inr,
         latency_ms=elapsed_ms,
-        cache_hit=getattr(resp, "cache_hit", False),
-        fallback_used=getattr(resp, "fallback_used", False),
-        retry_count=0,
+        cache_hit=bool(getattr(resp, "cache_hit", False)),
+        fallback_used=bool(getattr(resp, "fallback_used", False)),
+        retry_count=int(getattr(resp, "retry_count", 0)),
         status="success",
         prompt_preview=prompt_preview,
     )
@@ -113,5 +124,4 @@ async def get_cache_metrics(
     gateway: GatewayService = Depends(get_gateway_service),
 ) -> dict[str, float | int]:
     """Return semantic cache hit/miss metrics."""
-    _ = team
-    return gateway.cache_metrics()
+    return gateway.cache_metrics(team_id=team.id)

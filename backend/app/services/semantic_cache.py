@@ -87,8 +87,20 @@ class SemanticCacheService:
             ttl_seconds if ttl_seconds is not None else settings.SEMANTIC_CACHE_TTL_SECONDS
         )
         self._entries: dict[uuid.UUID, list[_CacheEntry]] = {}
+        self._team_counters: dict[str, list[int]] = {}
         self.hits: int = 0
         self.misses: int = 0
+        self.max_entries_per_team = 256
+
+    def _record_hit(self, team_id: uuid.UUID) -> None:
+        self.hits += 1
+        counter = self._team_counters.setdefault(str(team_id), [0, 0])
+        counter[0] += 1
+
+    def _record_miss(self, team_id: uuid.UUID) -> None:
+        self.misses += 1
+        counter = self._team_counters.setdefault(str(team_id), [0, 0])
+        counter[1] += 1
 
     def _prune_expired(self, team_id: uuid.UUID, now: float) -> None:
         entries = self._entries.get(team_id)
@@ -106,7 +118,7 @@ class SemanticCacheService:
         self._prune_expired(team_id, now)
         entries = self._entries.get(team_id, [])
         if not entries:
-            self.misses += 1
+            self._record_miss(team_id)
             return None
 
         prompt = _prompt_text(request)
@@ -129,10 +141,10 @@ class SemanticCacheService:
                 best_entry = entry
 
         if best_entry is not None and best_score >= self.similarity_threshold:
-            self.hits += 1
+            self._record_hit(team_id)
             return best_entry.response.model_copy(deep=True)
 
-        self.misses += 1
+        self._record_miss(team_id)
         return None
 
     def store(
@@ -154,16 +166,25 @@ class SemanticCacheService:
             response=response.model_copy(deep=True),
             expires_at=now + self.ttl_seconds,
         )
-        self._entries.setdefault(team_id, []).append(entry)
+        entries = self._entries.setdefault(team_id, [])
+        entries.append(entry)
+        if len(entries) > self.max_entries_per_team:
+            del entries[: len(entries) - self.max_entries_per_team]
 
-    def metrics(self) -> dict[str, float | int]:
-        """Return cache hit/miss metrics."""
-        total = self.hits + self.misses
-        hit_rate = round(self.hits / total, 4) if total > 0 else 0.0
-        entries_count = sum(len(v) for v in self._entries.values())
+    def metrics(self, team_id: uuid.UUID | None = None) -> dict[str, float | int]:
+        """Return cache hit/miss metrics (global or scoped to one team)."""
+        if team_id is not None:
+            key = str(team_id)
+            hits, misses = self._team_counters.get(key, [0, 0])
+            entries_count = len(self._entries.get(team_id, []))
+        else:
+            hits, misses = self.hits, self.misses
+            entries_count = sum(len(v) for v in self._entries.values())
+        total = hits + misses
+        hit_rate = round(hits / total, 4) if total > 0 else 0.0
         return {
-            "hits": self.hits,
-            "misses": self.misses,
+            "hits": hits,
+            "misses": misses,
             "total_lookups": total,
             "hit_rate": hit_rate,
             "entries_count": entries_count,

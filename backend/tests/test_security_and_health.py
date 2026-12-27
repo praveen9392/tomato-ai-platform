@@ -14,13 +14,19 @@ from app.services.authentication import authenticate_api_key, get_current_team
 
 
 def test_settings_validation_rejects_invalid_mode_and_unbounded_limit() -> None:
-    """Settings rejects invalid LLM_MODE, real-without-allow, and limit > 3."""
+    """Settings rejects invalid LLM_MODE, real-without-allow, limit > 3, weak JWT."""
+    valid_jwt = "unit-test-jwt-secret-0123456789abcdef0123456789abcdef"
     with pytest.raises(ValidationError):
-        Settings(DATABASE_URL="postgresql+asyncpg://u:p@localhost/db", LLM_MODE="invalid")  # type: ignore[arg-type]
+        Settings(
+            DATABASE_URL="postgresql+asyncpg://u:p@localhost/db",
+            JWT_SECRET=valid_jwt,  # type: ignore[arg-type]
+            LLM_MODE="invalid",
+        )
 
     with pytest.raises(ValidationError):
         Settings(
             DATABASE_URL="postgresql+asyncpg://u:p@localhost/db",
+            JWT_SECRET=valid_jwt,  # type: ignore[arg-type]
             LLM_MODE="real",
             ALLOW_REAL_PROVIDER_CALLS=False,
         )
@@ -28,7 +34,14 @@ def test_settings_validation_rejects_invalid_mode_and_unbounded_limit() -> None:
     with pytest.raises(ValidationError):
         Settings(
             DATABASE_URL="postgresql+asyncpg://u:p@localhost/db",
+            JWT_SECRET=valid_jwt,  # type: ignore[arg-type]
             REAL_PROVIDER_CALL_LIMIT=5,
+        )
+
+    with pytest.raises(ValidationError):
+        Settings(
+            DATABASE_URL="postgresql+asyncpg://u:p@localhost/db",
+            JWT_SECRET="dev-jwt-secret-change-me-in-production",  # type: ignore[arg-type]
         )
 
 

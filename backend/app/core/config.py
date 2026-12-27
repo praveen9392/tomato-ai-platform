@@ -28,6 +28,7 @@ class Settings(BaseSettings):
 
     EVAL_ENDPOINTS_ENABLED: bool = False
     REQUEST_TIMEOUT_SECONDS: float = 30.0
+    JWT_SECRET: SecretStr = Field(..., min_length=32)
     SEMANTIC_CACHE_THRESHOLD: float = Field(0.85, ge=0.0, le=1.0)
     SEMANTIC_CACHE_TTL_SECONDS: int = Field(300, ge=1)
 
@@ -36,6 +37,15 @@ class Settings(BaseSettings):
         """Block real mode unless ALLOW_REAL_PROVIDER_CALLS is explicitly enabled."""
         if self.LLM_MODE == "real" and not self.ALLOW_REAL_PROVIDER_CALLS:
             raise ValueError("LLM_MODE='real' requires ALLOW_REAL_PROVIDER_CALLS=true")
+        secret = self.JWT_SECRET.get_secret_value()
+        lowered = secret.lower()
+        if (
+            "change-me" in lowered
+            or "dev-jwt-secret" in lowered
+            or "replace-me" in lowered
+            or len(set(secret)) < 8
+        ):
+            raise ValueError("JWT_SECRET must be a strong non-default random secret")
         return self
 
     model_config = SettingsConfigDict(

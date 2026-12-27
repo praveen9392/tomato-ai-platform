@@ -126,16 +126,17 @@ async def run_evaluation(
         db, team_id=team_id, name=prompt_name, version_number=version_b
     )
 
-    provider = MockProvider()
+    provider_a = MockProvider(name=f"mock-{model_a}")
+    provider_b = MockProvider(name=f"mock-{model_b}")
     metrics_a = await _evaluate_config(
-        provider,
+        provider_a,
         prompt_content=ver_a.content,
         version=version_a,
         model=model_a,
         items=dataset.items,
     )
     metrics_b = await _evaluate_config(
-        provider,
+        provider_b,
         prompt_content=ver_b.content,
         version=version_b,
         model=model_b,

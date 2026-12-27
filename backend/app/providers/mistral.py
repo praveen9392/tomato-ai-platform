@@ -99,8 +99,13 @@ class MistralProvider:
             ) from exc
         except httpx.HTTPError as exc:
             raise ProviderError("Mistral transport error", status_code=502) from exc
+        except ValueError as exc:
+            raise ProviderError("Mistral returned malformed response", status_code=502) from exc
 
-        return self._parse_response(data, model)
+        try:
+            return self._parse_response(data, model)
+        except (ValueError, KeyError, AttributeError, TypeError, IndexError) as exc:
+            raise ProviderError("Mistral returned malformed response", status_code=502) from exc
 
     def _parse_response(self, data: dict, model: str) -> ChatCompletionResponse:
         choices_data = data.get("choices", [])

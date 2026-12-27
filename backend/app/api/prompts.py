@@ -46,7 +46,7 @@ async def create_prompt(
         variables=payload.variables,
         metadata=payload.metadata,
         description=payload.description,
-        created_by=payload.created_by,
+        created_by=f"team:{team.name}",
     )
     return _to_version_response(ver)
 
@@ -86,6 +86,6 @@ async def promote_prompt_version(
         team_id=team.id,
         name=name,
         version_number=version,
-        promoted_by=payload.promoted_by,
+        promoted_by=f"team:{team.name}",
     )
     return _to_version_response(ver)

@@ -1,0 +1,16 @@
+{
+  "rewrites": [
+    {
+      "source": "/v1/:path*",
+      "destination": "https://tomato-ai-backend.onrender.com/v1/:path*"
+    },
+    {
+      "source": "/api/:path*",
+      "destination": "https://tomato-ai-backend.onrender.com/api/:path*"
+    },
+    {
+      "source": "/health/:path*",
+      "destination": "https://tomato-ai-backend.onrender.com/health/:path*"
+    }
+  ]
+}

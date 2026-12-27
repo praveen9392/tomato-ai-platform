@@ -1,4 +1,6 @@
-from sqlalchemy import select
+from datetime import UTC, datetime
+
+from sqlalchemy import or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -15,13 +17,23 @@ class TeamRepository:
         self._db = db
 
     async def get_active_team_by_key_hash(self, key_hash: str) -> Team | None:
-        """Fetch an active Team by its hashed API key."""
+        """Fetch an active, unexpired Team by its hashed API key."""
         stmt = (
             select(APIKey)
             .options(selectinload(APIKey.team))
-            .where(APIKey.key_hash == key_hash, APIKey.is_active.is_(True))
+            .where(
+                APIKey.key_hash == key_hash,
+                APIKey.is_active.is_(True),
+                or_(
+                    APIKey.expires_at.is_(None),
+                    APIKey.expires_at > datetime.now(UTC),
+                ),
+            )
         )
-        result = await self._db.execute(stmt)
+        try:
+            result = await self._db.execute(stmt)
+        except SQLAlchemyError as exc:
+            raise AppBaseException("Team store unavailable", status_code=503) from exc
         api_key = result.scalar_one_or_none()
         return api_key.team if api_key is not None else None
 
