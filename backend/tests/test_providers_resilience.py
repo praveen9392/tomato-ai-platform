@@ -98,8 +98,11 @@ async def test_groq_provider_blocked_in_mock_mode() -> None:
 
 
 @pytest.mark.asyncio
-async def test_global_quota_blocks_fourth_attempt() -> None:
-    """Global PostgreSQL quota blocks any 4th real-provider attempt."""
+async def test_global_quota_blocks_fourth_attempt(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Global PostgreSQL quota blocks any 4th real-provider attempt when cap=3."""
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "REAL_PROVIDER_CALL_LIMIT", 3)
     quota = RealProviderQuota(id=1, max_attempts=3, used_attempts=3)
     scalar_result = MagicMock()
     scalar_result.scalar_one_or_none.return_value = quota
