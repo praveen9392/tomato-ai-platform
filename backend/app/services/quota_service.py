@@ -40,12 +40,13 @@ async def reserve_real_provider_attempt(
     if quota is None:
         raise ProviderError("Global real-provider quota row missing", status_code=503)
 
-    effective_max = min(quota.max_attempts, settings.REAL_PROVIDER_CALL_LIMIT)
-    if quota.used_attempts >= effective_max:
-        raise ProviderError(
-            f"Global real-provider call limit ({effective_max}) reached",
-            status_code=429,
-        )
+    if settings.REAL_PROVIDER_CALL_LIMIT > 0:
+        effective_max = min(quota.max_attempts, settings.REAL_PROVIDER_CALL_LIMIT)
+        if quota.used_attempts >= effective_max:
+            raise ProviderError(
+                f"Global real-provider call limit ({effective_max}) reached",
+                status_code=429,
+            )
 
     quota.used_attempts += 1
     quota.updated_at = datetime.now(UTC)
